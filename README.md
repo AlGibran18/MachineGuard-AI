@@ -69,12 +69,11 @@ MachineGuard-AI/
 
 ## Getting started
 
-The project is currently in its setup phase. Dataset acquisition and environment setup instructions will be added before the first analysis notebook.
-
 1. Read [the project charter](docs/PROJECT_CHARTER.md).
 2. Review the [dataset documentation](docs/DATA_DICTIONARY.md).
 3. Follow [the dataset acquisition instructions](data/README.md).
-4. Review the [planned architecture](docs/ARCHITECTURE.md).
+4. Run the [data understanding notebook](notebooks/01_data_understanding.ipynb) in the project Python environment.
+5. Review the [planned architecture](docs/ARCHITECTURE.md).
 
 ## Dataset and attribution
 
