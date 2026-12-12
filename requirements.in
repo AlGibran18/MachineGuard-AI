@@ -4,6 +4,10 @@ pandas==3.0.1
 matplotlib==3.11.2
 scikit-learn==1.10.0
 
+# Use the smaller CPU wheel on Codespaces and Windows x86-64.
+xgboost-cpu==3.4.1 ; (sys_platform == "linux" and platform_machine == "x86_64") or (sys_platform == "win32" and platform_machine == "AMD64")
+xgboost==3.4.1 ; (sys_platform != "linux" or platform_machine != "x86_64") and (sys_platform != "win32" or platform_machine != "AMD64")
+
 # Visualization, dataset access, notebooks, and tests
 seaborn
 ucimlrepo

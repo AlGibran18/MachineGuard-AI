@@ -8,17 +8,18 @@ MachineGuard AI estimates whether an operating-condition observation is associat
 
 ## Current milestone
 
-The benchmark pipeline validates the original CSV and records its SHA-256, creates a deterministic 70/15/15 stratified split, and fits preprocessing inside each training fold. The experiment commands compare Logistic Regression, Decision Tree, and Random Forest. Pull requests run the Python tests in GitHub Actions.
+The benchmark pipeline validates the original CSV and records its SHA-256, creates a deterministic 70/15/15 stratified split, and fits preprocessing inside each training fold. The experiment commands compare Logistic Regression, Decision Tree, Random Forest, and XGBoost. Pull requests run the Python tests in GitHub Actions.
 
-Random Forest is the current candidate. The table shows results on the validation split with a budget of at most 20 false alarms. The test split is reserved for final scoring under the [evaluation protocol](docs/PREPROCESSING.md#evaluation-protocol).
+XGBoost is the candidate for final scoring. The table shows results on the validation split with a budget of at most 20 false alarms. The test split is reserved for final scoring under the [evaluation protocol](docs/PREPROCESSING.md#evaluation-protocol).
 
 | Model | Mean training CV AP | Validation AP | Detected failures (of 51) | False alarms |
 | --- | ---: | ---: | ---: | ---: |
 | Logistic Regression | 0.4790 | 0.3844 | 21 | 20 |
 | Decision Tree | 0.4065 | 0.4509 | 9 | 3 |
-| Random Forest | **0.7182** | **0.6796** | **35** | **19** |
+| Random Forest | 0.7182 | 0.6796 | 35 | 19 |
+| XGBoost | **0.7450** | **0.7602** | **38** | **14** |
 
-See the [tree comparison](reports/TREE_MODEL_COMPARISON.md) for the configurations, evaluation caveats, and exact reproduction command.
+See the [tree comparison](reports/TREE_MODEL_COMPARISON.md) and [XGBoost comparison](reports/XGBOOST_COMPARISON.md) for configurations, evaluation caveats, and reproduction commands.
 
 ## Getting started
 
@@ -27,7 +28,7 @@ Use Python 3.12 and put the original CSV at `data/raw/ai4i2020.csv` using the [d
 ```bash
 python -m pip install -r requirements.txt
 python -m pytest -q
-python -m src.compare_tree_models
+python -m src.compare_boosting
 ```
 
 | Task | Command or notebook | Result |
@@ -38,8 +39,9 @@ python -m src.compare_tree_models
 | Compare alert thresholds | `python -m src.analyze_thresholds` | [Precision–recall and alert counts](reports/LOGISTIC_REGRESSION_THRESHOLDS.md) |
 | Compare class weights | `python -m src.compare_class_weights` | [Unweighted and balanced results](reports/LOGISTIC_REGRESSION_CLASS_WEIGHTS.md) |
 | Compare tree models | `python -m src.compare_tree_models` | [Decision Tree and Random Forest results](reports/TREE_MODEL_COMPARISON.md) |
+| Compare boosting | `python -m src.compare_boosting` | [XGBoost and Random Forest results](reports/XGBOOST_COMPARISON.md) |
 
-The four experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
+The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
 ## Repository structure
 
@@ -67,6 +69,7 @@ MachineGuard-AI/
 │   ├── LOGISTIC_REGRESSION_THRESHOLDS.md
 │   ├── LOGISTIC_REGRESSION_CLASS_WEIGHTS.md
 │   ├── TREE_MODEL_COMPARISON.md
+│   ├── XGBOOST_COMPARISON.md
 │   └── logistic_thresholds.png
 ├── src/
 │   ├── data/validation.py         # AI4I schema, integrity checks, and SHA-256
@@ -74,9 +77,12 @@ MachineGuard-AI/
 │   │   ├── schema.py              # Shared feature and target names
 │   │   └── preprocessing.py      # Splits and fitted transformations
 │   ├── models/
+│   │   ├── boosting.py            # Fixed CPU XGBoost pipeline
 │   │   ├── evaluation.py          # Cross-validation, thresholds, and metrics
+│   │   ├── forest.py              # Random Forest reference pipeline
 │   │   └── logistic.py            # Reference model pipeline
 │   ├── analyze_thresholds.py      # CLI for threshold analysis
+│   ├── compare_boosting.py        # CLI for the boosting comparison
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
 │   ├── compare_tree_models.py     # CLI for the tree comparison
 │   └── train_baseline.py          # CLI for training the baseline
@@ -91,7 +97,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The next benchmark milestone compares XGBoost with Random Forest under the same protocol, then selects a candidate for final scoring and documents it in a model card. The later milestones cover DVC data lineage, MLflow tracking and registry, Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
+The next milestone scores the selected XGBoost configuration and validation threshold on the final test partition and documents the result in a model card. The later milestones cover DVC data lineage, MLflow tracking and registry, Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
 
 ## Dataset and license
 

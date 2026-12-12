@@ -182,6 +182,10 @@ numpy==2.5.5
     #   scikit-learn
     #   scipy
     #   seaborn
+    #   xgboost
+    #   xgboost-cpu
+nvidia-nccl-cu13==2.32.7 ; platform_machine != 'x86_64' and sys_platform == 'linux'
+    # via xgboost
 packaging==26.4
     # via
     #   ipykernel
@@ -277,7 +281,10 @@ rpds-py==2026.9.1
 scikit-learn==1.10.0
     # via -r requirements.in
 scipy==1.18.1
-    # via scikit-learn
+    # via
+    #   scikit-learn
+    #   xgboost
+    #   xgboost-cpu
 seaborn==0.13.2
     # via -r requirements.in
 send2trash==2.2.0
@@ -340,3 +347,7 @@ webcolors==25.10.0
     # via jsonschema
 websocket-client==1.9.2
     # via jupyter-server
+xgboost==3.4.1 ; (platform_machine != 'AMD64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'linux' and sys_platform != 'win32')
+    # via -r requirements.in
+xgboost-cpu==3.4.1 ; (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32')
+    # via -r requirements.in
