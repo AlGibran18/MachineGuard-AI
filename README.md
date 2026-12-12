@@ -75,6 +75,7 @@ MachineGuard-AI/
 4. Run the [data understanding notebook](notebooks/01_data_understanding.ipynb) in the project Python environment.
 5. Review the [planned architecture](docs/ARCHITECTURE.md).
 6. Follow the [preprocessing guide](docs/PREPROCESSING.md) to verify the stratified split and feature transformations.
+7. Run and review the [Logistic Regression baseline](reports/LOGISTIC_REGRESSION_BASELINE.md).
 
 ## Dataset and attribution
 
