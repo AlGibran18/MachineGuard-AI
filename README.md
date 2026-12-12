@@ -76,6 +76,7 @@ MachineGuard-AI/
 5. Review the [planned architecture](docs/ARCHITECTURE.md).
 6. Follow the [preprocessing guide](docs/PREPROCESSING.md) to verify the stratified split and feature transformations.
 7. Run and review the [Logistic Regression baseline](reports/LOGISTIC_REGRESSION_BASELINE.md).
+8. Compare validation results in the [decision threshold analysis](reports/LOGISTIC_REGRESSION_THRESHOLDS.md).
 
 ## Dataset and attribution
 

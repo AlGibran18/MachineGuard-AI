@@ -16,7 +16,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
 )
-from sklearn.pipeline import make_pipeline
+from sklearn.pipeline import Pipeline, make_pipeline
 
 from src.preprocessing import DEFAULT_RANDOM_STATE, build_preprocessor, split_dataset
 
@@ -26,10 +26,10 @@ DECISION_THRESHOLD = 0.50
 
 
 def evaluate_predictions(
-    y_true: pd.Series, failure_probabilities: np.ndarray
+    y_true: pd.Series, failure_probabilities: np.ndarray, *, threshold: float = DECISION_THRESHOLD
 ) -> dict[str, float | int]:
-    """Measure ranking with probabilities and classification at the fixed threshold."""
-    predicted = failure_probabilities >= DECISION_THRESHOLD
+    """Measure ranking with probabilities and classification at the given threshold."""
+    predicted = failure_probabilities >= threshold
     tn, fp, fn, tp = confusion_matrix(y_true, predicted, labels=[0, 1]).ravel()
     return {
         "average_precision": float(average_precision_score(y_true, failure_probabilities)),
@@ -44,6 +44,14 @@ def evaluate_predictions(
     }
 
 
+def build_logistic_baseline() -> Pipeline:
+    """Return the unfitted Logistic Regression baseline with its preprocessing."""
+    return make_pipeline(
+        build_preprocessor(),
+        LogisticRegression(solver="lbfgs", class_weight=None, max_iter=1000),
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Path to the AI4I CSV")
@@ -53,10 +61,7 @@ def main() -> None:
     train, validation = splits.train, splits.validation
     models = {
         "dummy_prior": DummyClassifier(strategy="prior"),
-        "logistic_regression": make_pipeline(
-            build_preprocessor(),
-            LogisticRegression(solver="lbfgs", class_weight=None, max_iter=1000),
-        ),
+        "logistic_regression": build_logistic_baseline(),
     }
 
     results = {}
