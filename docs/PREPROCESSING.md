@@ -19,8 +19,8 @@ Follow the [dataset download instructions](../data/README.md) and use the projec
 ```python
 from pathlib import Path
 
-from src.dataset import load_dataset
-from src.preprocessing import build_preprocessor, split_dataset
+from src.data.validation import load_dataset
+from src.features.preprocessing import build_preprocessor, split_dataset
 
 data, dataset_sha256 = load_dataset(Path("data/raw/ai4i2020.csv"))
 print(f"CSV SHA-256 {dataset_sha256}")

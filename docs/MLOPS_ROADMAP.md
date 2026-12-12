@@ -1,0 +1,47 @@
+# MachineGuard AI MLOps roadmap
+
+MachineGuard uses the separation of data, feature engineering, models, serving, and observability demonstrated by the [PM2.5 Jakarta MLOps project](https://github.com/AlGibran18/MLOps-Prediksi-PM25-Jakarta). Its model evaluation follows the AI4I failure-classification protocol, with Average Precision and alert-budget comparisons.
+
+## Milestones and acceptance criteria
+
+| Milestone | Deliverable | Evidence required before moving on |
+| --- | --- | --- |
+| Benchmark foundation — implemented | AI4I CSV validation and SHA-256, EDA, stratified splits, feature pipeline, locked Python environment, and PR tests | Reproduce the source dataset checks and run the baseline and test suite from a clean checkout. |
+| Supervised comparison — implemented through Random Forest | Logistic Regression, threshold and class-weight experiments, Decision Tree, and Random Forest | Reproduce mean CV AP and validation counts at the reference threshold and under the same false-alarm budget. |
+| Model selection and final evaluation — planned | Compare XGBoost against Random Forest under the existing protocol, select one model, freeze its threshold, and write a model card | Compare on the same training folds and validation split. Score the selected candidate on the final test partition and disclose its earlier aggregate EDA exposure. |
+| Data and model lineage — planned | DVC pointers for reproducible inputs, MLflow run history, and a versioned model manifest | Restore data in a fresh checkout, verify its hash, and trace a fitted pipeline to a specific dataset, configuration, code revision, metric report, and threshold. |
+| Anomaly detection and explainability — planned | Isolation Forest experiment and SHAP explanations for the supervised model | Compare anomaly behavior separately from failure classification. Verify that explanations use the fitted pipeline and the correct feature names. |
+| Serving and dashboard — planned | FastAPI request and response contracts, prediction smoke tests, and a Streamlit dashboard | Validate input ranges and malformed requests. Match API output to the versioned local artifact and display the version and decision threshold in the dashboard. |
+| CI/CD and runtime — planned | Docker images and Docker Compose, artifact or registry integration, and automated runtime smoke tests | Start services from a fresh checkout, wait for healthy endpoints, replay a known request, and verify the resulting score and model version. |
+| Monitoring — planned | Service metrics, a reproducible demo traffic run, and feature and score drift reports | Observe request count, latency, and errors from live demo traffic. Seed a distribution shift and reproduce the drift report. Label all simulated inputs and outcomes. |
+
+The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
+
+## Planned repository additions
+
+This is the layout to introduce as each component becomes runnable and testable.
+
+```text
+MachineGuard-AI/
+├── .dvc/                       # Data versioning configuration
+├── configs/                    # Experiment and evaluation settings
+├── docker/                     # Runtime build and smoke-check tooling
+├── monitoring/                 # Dashboard and drift report configuration
+├── src/
+│   ├── data/                    # Acquisition, validation, and lineage
+│   ├── features/                # Shared training and serving input schema
+│   ├── models/                  # Training, evaluation, and model packaging
+│   ├── anomaly/                 # Separate anomaly detector
+│   ├── api/                     # Prediction request and response contracts
+│   ├── dashboard/              # Streamlit portfolio demo
+│   └── observability/          # Serving instrumentation and demo traffic
+├── tests/                       # Unit, contract, and runtime smoke tests
+└── docker-compose.yaml          # Local serving and monitoring stack
+```
+
+## Review and promotion
+
+1. Record the dataset hash, split seed, and model configuration for every benchmark run.
+2. Review ranking and alert counts together. Decide on a classifier and threshold before final scoring.
+3. Use the final evaluation and model card as evidence for the model artifact selected for demo serving.
+4. Promote serving changes through tests that verify the artifact, API contract, and container health. Track latency, errors, and drift as separate signals.
