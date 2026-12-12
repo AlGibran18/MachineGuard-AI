@@ -10,8 +10,10 @@ flowchart LR
     Training --> Model["Fitted feature and model pipeline"]
     Model --> Validation["Validation ranking and alert budgets"]
     Split --> Validation
-    Split --> Heldout["Test partition reserved for final scoring"]
+    Split --> Heldout["Final test scoring at the frozen threshold"]
+    Model --> Heldout
     Validation --> Report["Reproducible JSON and benchmark reports"]
+    Heldout --> Report
 ```
 
 | Layer | Responsibility | Implementation |
@@ -19,7 +21,7 @@ flowchart LR
 | Data | Validate schema, readings, labels, and duplicate predictors. Record the hash of the bytes read. | [Dataset validation](../src/data/validation.py) |
 | Features | Select six candidate inputs and the recorded target. Split stratified rows and construct the unfitted encoder and scaler. | [Schema](../src/features/schema.py) · [Preprocessing](../src/features/preprocessing.py) |
 | Models | Construct the Logistic Regression reference and tree candidates. Compare XGBoost with Random Forest. | [Reference pipeline](../src/models/logistic.py) · [Tree comparison](../src/compare_tree_models.py) · [XGBoost comparison](../src/compare_boosting.py) |
-| Evaluation | Reuse the same five training folds, score validation ranking, and compare alert thresholds under a common budget. | [Shared evaluation](../src/models/evaluation.py) |
+| Evaluation | Reuse the same five training folds, compare validation alert thresholds under a common budget, and score the selected model on test. | [Shared evaluation](../src/models/evaluation.py) · [Final scoring](../src/evaluate_final.py) |
 | Verification | Install the Python 3.12 lock and run the automated tests. | [GitHub Actions workflow](../.github/workflows/tests.yml) |
 | Evidence | Document benchmark results, experiment commands, and evaluation limits. | [Reports](../reports) · [Evaluation protocol](PREPROCESSING.md#evaluation-protocol) |
 

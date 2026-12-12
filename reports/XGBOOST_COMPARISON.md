@@ -2,7 +2,7 @@
 
 ## Setup
 
-This experiment compares one fixed XGBoost configuration with the [Random Forest reference](TREE_MODEL_COMPARISON.md). Both pipelines use the same six features, preprocessing, and five stratified training folds with seed `42`. They are then fitted on all 7,000 training rows and scored on the same 1,500 validation rows, which contain 51 recorded failures. The test partition remains reserved for final scoring under the [evaluation protocol](../docs/PREPROCESSING.md#evaluation-protocol).
+This experiment compares one fixed XGBoost configuration with the [Random Forest reference](TREE_MODEL_COMPARISON.md). Both pipelines use the same six features, preprocessing, and five stratified training folds with seed `42`. They are then fitted on all 7,000 training rows and scored on the same 1,500 validation rows, which contain 51 recorded failures. The test partition was reserved for the separate [final evaluation](XGBOOST_MODEL_CARD.md).
 
 | Model | Configuration |
 | --- | --- |
@@ -31,7 +31,7 @@ The budget threshold maximizes recorded failures detected with at most 20 false 
 
 ## Candidate for final scoring
 
-Carry forward the fixed XGBoost pipeline with the validation-selected threshold **`0.2691360414028168`**. It had higher mean training CV AP and detected three additional recorded failures with five fewer false alarms under the common validation budget. Use this configuration and threshold for the final test evaluation and record the final result in the model card. The 20-alarm budget defines the validation comparison on this synthetic benchmark.
+The selected candidate was the fixed XGBoost pipeline with the validation-selected threshold **`0.2691360414028168`**. It had higher mean training CV AP and detected three additional recorded failures with five fewer false alarms under the common validation budget. The [model card](XGBOOST_MODEL_CARD.md) records the final test evaluation for this configuration and threshold. The 20-alarm budget defines the validation comparison on this synthetic benchmark.
 
 ## Reproduce
 
