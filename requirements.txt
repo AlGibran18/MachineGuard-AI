@@ -1,0 +1,18 @@
+# Core data analysis
+numpy
+pandas
+matplotlib
+seaborn
+
+# Machine Learning
+scikit-learn
+
+# Dataset access
+ucimlrepo
+
+# Notebook environment
+jupyterlab
+ipykernel
+
+# Testing
+pytest
