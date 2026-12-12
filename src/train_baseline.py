@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -45,11 +46,11 @@ def evaluate_predictions(
     }
 
 
-def build_logistic_baseline() -> Pipeline:
+def build_logistic_baseline(*, class_weight: Literal["balanced"] | None = None) -> Pipeline:
     """Return the unfitted Logistic Regression baseline with its preprocessing."""
     return make_pipeline(
         build_preprocessor(),
-        LogisticRegression(solver="lbfgs", class_weight=None, max_iter=1000),
+        LogisticRegression(solver="lbfgs", class_weight=class_weight, max_iter=1000),
     )
 
 
