@@ -2,7 +2,7 @@
 
 ## Setup
 
-This experiment compares two classifiers on the original AI4I 2020 synthetic benchmark. Both models use the recorded `Machine failure` target and the [Phase 2 split](../docs/PREPROCESSING.md). They fit on 7,000 training observations (237 recorded failures) and are evaluated on 1,500 validation observations (51 recorded failures). The 1,500-row test partition is reserved for final evaluation.
+This experiment compares two classifiers on the original AI4I 2020 synthetic benchmark. Both models use the recorded `Machine failure` target and the [Phase 2 split](../docs/PREPROCESSING.md). They fit on 7,000 training observations (237 recorded failures) and are evaluated on 1,500 validation observations (51 recorded failures). The 1,500-row test partition is reserved for final scoring. The [evaluation protocol](../docs/PREPROCESSING.md#evaluation-protocol) records its earlier aggregate exposure during EDA.
 
 | Model | Configuration |
 | --- | --- |
@@ -34,4 +34,4 @@ python -m src.train_baseline
 python -m pytest -q
 ```
 
-Use `--data` to read the CSV from another path. The command prints the validation results as JSON. This run used Python 3.12.14, pandas 3.0.1, and scikit-learn 1.10.0. The CSV SHA-256 was `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`.
+Use `--data` to read the CSV from another path. The command validates the CSV and prints the validation results and file SHA-256 as JSON. This run used Python 3.12.14, pandas 3.0.1, and scikit-learn 1.10.0. The CSV SHA-256 was `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`.

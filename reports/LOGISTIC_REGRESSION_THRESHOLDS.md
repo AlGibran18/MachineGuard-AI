@@ -1,6 +1,6 @@
 # AI4I 2020 decision threshold analysis
 
-This experiment uses the same Logistic Regression pipeline, unweighted training configuration, and seed `42` as the [baseline](LOGISTIC_REGRESSION_BASELINE.md). The pipeline fits on 7,000 training observations. Thresholds are evaluated on 1,500 validation observations with 51 recorded failures. The test partition is reserved for final evaluation.
+This experiment uses the same Logistic Regression pipeline, unweighted training configuration, and seed `42` as the [baseline](LOGISTIC_REGRESSION_BASELINE.md). The pipeline fits on 7,000 training observations. Thresholds are evaluated on 1,500 validation observations with 51 recorded failures. The test partition is reserved for final scoring. The [evaluation protocol](../docs/PREPROCESSING.md#evaluation-protocol) records its earlier aggregate exposure during EDA.
 
 ## Threshold selection
 
@@ -30,4 +30,4 @@ python -m src.analyze_thresholds --plot reports/logistic_thresholds.png
 python -m pytest -q
 ```
 
-The command prints the selected thresholds and validation metrics as JSON. This run used Python 3.12.14, pandas 3.0.1, scikit-learn 1.10.0, and Matplotlib 3.11.2. The CSV SHA-256 was `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`.
+The command validates the CSV and prints its SHA-256, selected thresholds, and validation metrics as JSON. This run used Python 3.12.14, pandas 3.0.1, scikit-learn 1.10.0, and Matplotlib 3.11.2. The CSV SHA-256 was `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`.
