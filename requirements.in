@@ -1,0 +1,12 @@
+# Core analysis and modeling versions used to reproduce the baseline
+numpy==2.5.5
+pandas==3.0.1
+matplotlib==3.11.2
+scikit-learn==1.10.0
+
+# Visualization, dataset access, notebooks, and tests
+seaborn
+ucimlrepo
+jupyterlab
+ipykernel
+pytest

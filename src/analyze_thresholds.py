@@ -10,6 +10,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import PercentFormatter
 from sklearn.metrics import precision_recall_curve
 
+from src.dataset import load_dataset
 from src.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
 from src.train_baseline import (
     DECISION_THRESHOLD,
@@ -105,7 +106,11 @@ def main() -> None:
     parser.add_argument("--plot", type=Path, help="Save the chart to this image path")
     args = parser.parse_args()
 
-    splits = split_dataset(pd.read_csv(args.data))
+    try:
+        data, dataset_sha256 = load_dataset(args.data)
+        splits = split_dataset(data)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     train, validation = splits.train, splits.validation
     model = build_logistic_baseline().fit(train.X, train.y)
     probabilities = model.predict_proba(validation.X)[:, 1]
@@ -122,6 +127,7 @@ def main() -> None:
     if args.plot is not None:
         save_plot(args.plot, precision, recall, results, prevalence)
     report = {
+        "dataset_sha256": dataset_sha256,
         "split_seed": DEFAULT_RANDOM_STATE,
         "validation_observations": len(validation.y),
         "validation_failures": int(validation.y.sum()),

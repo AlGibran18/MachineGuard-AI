@@ -69,6 +69,10 @@ MachineGuard-AI/
 
 ## Getting started
 
+Use Python 3.12. The dev container selects that runtime and installs the locked dependencies in `requirements.txt`. In a local Python 3.12 environment, run `python -m pip install -r requirements.txt`. Run `python -m pytest -q` to reproduce the checks that GitHub Actions runs on pull requests.
+
+Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
+
 1. Read [the project charter](docs/PROJECT_CHARTER.md).
 2. Review the [dataset documentation](docs/DATA_DICTIONARY.md).
 3. Follow [the dataset acquisition instructions](data/README.md).

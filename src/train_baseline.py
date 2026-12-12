@@ -18,6 +18,7 @@ from sklearn.metrics import (
 )
 from sklearn.pipeline import Pipeline, make_pipeline
 
+from src.dataset import load_dataset
 from src.preprocessing import DEFAULT_RANDOM_STATE, build_preprocessor, split_dataset
 
 
@@ -57,7 +58,11 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Path to the AI4I CSV")
     args = parser.parse_args()
 
-    splits = split_dataset(pd.read_csv(args.data), random_state=DEFAULT_RANDOM_STATE)
+    try:
+        data, dataset_sha256 = load_dataset(args.data)
+        splits = split_dataset(data, random_state=DEFAULT_RANDOM_STATE)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     train, validation = splits.train, splits.validation
     models = {
         "dummy_prior": DummyClassifier(strategy="prior"),
@@ -71,6 +76,7 @@ def main() -> None:
         results[name] = evaluate_predictions(validation.y, failure_probabilities)
 
     report = {
+        "dataset_sha256": dataset_sha256,
         "split_seed": DEFAULT_RANDOM_STATE,
         "decision_threshold": DECISION_THRESHOLD,
         "training_observations": len(train.y),
