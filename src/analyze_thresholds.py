@@ -10,14 +10,10 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import PercentFormatter
 from sklearn.metrics import precision_recall_curve
 
-from src.dataset import load_dataset
-from src.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
-from src.train_baseline import (
-    DECISION_THRESHOLD,
-    DEFAULT_DATA_PATH,
-    build_logistic_baseline,
-    evaluate_predictions,
-)
+from src.data.validation import DEFAULT_DATA_PATH, load_dataset
+from src.features.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
+from src.models.evaluation import DECISION_THRESHOLD, evaluate_predictions
+from src.models.logistic import build_logistic_baseline
 
 
 def select_thresholds(

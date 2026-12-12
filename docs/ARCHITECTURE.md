@@ -1,62 +1,56 @@
-# MachineGuard AI — Planned Architecture
+# MachineGuard AI architecture
 
-This document describes the intended Version 1 architecture. Components will be implemented incrementally; the diagram is a plan, not a claim that all services already exist.
-
-## High-level workflow
+## Implemented benchmark pipeline
 
 ```mermaid
-flowchart TD
-    A["AI4I 2020 CSV"] --> B["Data validation and EDA"]
-    B --> C["Preprocessing and feature pipeline"]
-    C --> D["Supervised failure-risk classifier"]
-    C --> E["Isolation Forest anomaly detector"]
-    D --> F["Failure probability / risk output"]
-    E --> G["Anomaly score"]
-    D --> H["SHAP explanations"]
-    F --> I["FastAPI service"]
-    G --> I
-    H --> I
-    I --> J["Streamlit dashboard"]
-    C --> K["DVC: data versioning"]
-    D --> L["MLflow: experiment and model tracking"]
-    M["GitHub Actions: CI checks"] --> C
-    M --> D
-    J --> N["Prediction and feedback records"]
-    N --> O["Evidently: monitoring (planned)"]
+flowchart LR
+    CSV["AI4I 2020 CSV"] --> Load["Validate schema and record SHA-256"]
+    Load --> Split["Stratified 70/15/15 split"]
+    Split --> Training["Training and shared five-fold CV"]
+    Training --> Model["Fitted feature and model pipeline"]
+    Model --> Validation["Validation ranking and alert budgets"]
+    Split --> Validation
+    Split --> Heldout["Test partition reserved for final scoring"]
+    Validation --> Report["Reproducible JSON and benchmark reports"]
 ```
 
-## Component responsibilities
+| Layer | Responsibility | Implementation |
+| --- | --- | --- |
+| Data | Validate schema, readings, labels, and duplicate predictors. Record the hash of the bytes read. | [Dataset validation](../src/data/validation.py) |
+| Features | Select six candidate inputs and the recorded target. Split stratified rows and construct the unfitted encoder and scaler. | [Schema](../src/features/schema.py) · [Preprocessing](../src/features/preprocessing.py) |
+| Models | Construct the Logistic Regression reference. Train the fixed tree candidates against it. | [Reference pipeline](../src/models/logistic.py) · [Tree comparison](../src/compare_tree_models.py) |
+| Evaluation | Reuse the same five training folds, score validation ranking, and compare alert thresholds under a common budget. | [Shared evaluation](../src/models/evaluation.py) |
+| Verification | Install the Python 3.12 lock and run the automated tests. | [GitHub Actions workflow](../.github/workflows/tests.yml) |
+| Evidence | Document benchmark results, experiment commands, and evaluation limits. | [Reports](../reports) · [Evaluation protocol](PREPROCESSING.md#evaluation-protocol) |
 
-| Component | Responsibility | Planned tool |
-|---|---|---|
-| Data ingestion | Obtain and load the benchmark dataset | UCI dataset, Pandas |
-| Data validation | Check schema, types, missing values, duplicates, and ranges | Pandas; validation tooling may be added later |
-| Preprocessing | Encode categorical inputs and scale/transform data when required | scikit-learn |
-| Failure-risk model | Predict the binary `Machine failure` target | scikit-learn, XGBoost |
-| Anomaly detection | Assign anomaly scores to unusual operating profiles | Isolation Forest |
-| Explainability | Explain supervised model predictions | SHAP |
-| Experiment tracking | Track parameters, metrics, and model artifacts | MLflow |
-| Data versioning | Track dataset versions and pipeline inputs | DVC |
-| API | Serve validated prediction requests | FastAPI |
-| User interface | Display predictions, anomaly scores, and explanations | Streamlit |
-| CI/CD | Run automated checks on repository changes | GitHub Actions |
-| Monitoring | Inspect prediction/data quality and drift when operational data exists | Evidently |
-| Persistence | Store application records if required | PostgreSQL |
+The data loader and feature pipeline share the same feature names and units. `UDI`, `Product ID`, and failure-mode flags stay outside classifier inputs. Existing CLI modules call the reusable components directly.
 
-## Design principles
+## Target serving and MLOps architecture
 
-- Keep data preparation and inference preprocessing consistent.
-- Separate the supervised failure classifier from the unsupervised anomaly detector.
-- Do not treat anomaly scores as failure probabilities.
-- Prevent target leakage by excluding identifiers and failure-mode labels from the primary classifier inputs.
-- Track the dataset version and model version associated with evaluation results.
-- Do not expose the prototype as a safety-critical control system.
+The components in this diagram belong to the planned milestones.
 
-## Implementation order
+```mermaid
+flowchart LR
+    Data["DVC dataset version"] --> Training["Training and validation"]
+    Training --> Tracking["MLflow runs and model artifact"]
+    Tracking --> Gate["Evaluation and promotion gate"]
+    Gate --> Registry["Versioned model and manifest"]
+    Registry --> API["FastAPI inference"]
+    Input["Validated operating readings"] --> API
+    API --> UI["Streamlit dashboard"]
+    API --> Anomaly["Isolation Forest score"]
+    API --> Explanation["SHAP explanation"]
+    Anomaly --> UI
+    Explanation --> UI
+    API --> Operations["Serving metrics"]
+    API --> Drift["Feature and score drift reports"]
+```
 
-1. Dataset acquisition and exploratory data analysis.
-2. Reproducible preprocessing and baseline classifier.
-3. Model comparison and evaluation.
-4. Anomaly detection and SHAP explanations.
-5. API and dashboard.
-6. Tests, tracking, containerization, CI/CD, and monitoring.
+- **Artifact contract.** Store the fitted preprocessing pipeline with the classifier. Record the feature schema, dataset version and SHA-256, source commit, dependency versions, evaluation split, and decision threshold. Check that the serialized artifact reproduces the local pipeline predictions.
+- **Inference contract.** Validate the same six input features at the API boundary. Return the model identifier, threshold, and failure score. Anomaly scores describe a separate task. Explainability attaches to the versioned supervised pipeline.
+- **Runtime contract.** Package the local demo with Docker Compose. Check startup, health, and a representative inference request. Keep runtime files and credentials outside Git.
+- **Monitoring contract.** Measure service health, latency, and errors alongside feature and score drift. Estimate post-deployment model quality only when labeled outcomes are available.
+
+AI4I supports a synthetic, observation-level benchmark. The serving target is a portfolio demo for maintenance decision support, with the same scope stated in the [project charter](PROJECT_CHARTER.md).
+
+The [MLOps roadmap](MLOPS_ROADMAP.md) maps these components to incremental deliverables and verification checks.

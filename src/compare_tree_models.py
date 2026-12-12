@@ -8,10 +8,10 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.tree import DecisionTreeClassifier
 
-from src.dataset import load_dataset
-from src.model_comparison import CV_FOLDS, FALSE_POSITIVE_BUDGET, compare_models
-from src.preprocessing import DEFAULT_RANDOM_STATE, build_preprocessor, split_dataset
-from src.train_baseline import DEFAULT_DATA_PATH, build_logistic_baseline
+from src.data.validation import DEFAULT_DATA_PATH, load_dataset
+from src.features.preprocessing import DEFAULT_RANDOM_STATE, build_preprocessor, split_dataset
+from src.models.evaluation import CV_FOLDS, FALSE_POSITIVE_BUDGET, compare_models
+from src.models.logistic import build_logistic_baseline
 
 
 def main() -> None:

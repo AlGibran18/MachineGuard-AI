@@ -4,15 +4,15 @@ import argparse
 import json
 from pathlib import Path
 
-from src.dataset import load_dataset
-from src.model_comparison import (
+from src.data.validation import DEFAULT_DATA_PATH, load_dataset
+from src.features.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
+from src.models.evaluation import (
     CV_FOLDS,
     FALSE_POSITIVE_BUDGET,
     compare_models,
     threshold_within_false_positive_budget as threshold_within_false_positive_budget,
 )
-from src.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
-from src.train_baseline import DEFAULT_DATA_PATH, build_logistic_baseline
+from src.models.logistic import build_logistic_baseline
 
 
 def main() -> None:

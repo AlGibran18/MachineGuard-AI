@@ -1,106 +1,98 @@
 # MachineGuard AI
 
-**An end-to-end predictive maintenance prototype using Machine Learning, Anomaly Detection, Explainable AI, and MLOps.**
+**A predictive-maintenance benchmark and a reproducible path from model experiments to serving.**
 
-> **Project status:** Early development — project foundation and dataset selection.
+MachineGuard AI estimates whether an operating-condition observation is associated with a recorded machine failure. Version 1 uses the synthetic **AI4I 2020 Predictive Maintenance Dataset**. The benchmark supports comparison on this dataset. Field reliability and Remaining Useful Life prediction require separate data and evaluation.
 
-MachineGuard AI aims to help maintenance teams identify machine operating conditions associated with a higher risk of failure. The project will combine a supervised failure-risk model, anomaly detection, model explanations, and a reproducible deployment workflow.
+[Run the benchmark](#getting-started) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
-The first version uses the **AI4I 2020 Predictive Maintenance Dataset**, a synthetic industrial benchmark. Results from this dataset are useful for demonstrating an ML workflow, but they must not be presented as validated performance on real factory equipment.
+## Current milestone
 
-## Project goals
+The benchmark pipeline validates the original CSV and records its SHA-256, creates a deterministic 70/15/15 stratified split, and fits preprocessing inside each training fold. The experiment commands compare Logistic Regression, Decision Tree, and Random Forest. Pull requests run the Python tests in GitHub Actions.
 
-- Estimate the probability of a machine failure from operating-condition measurements.
-- Flag unusual operating patterns with an anomaly-detection model.
-- Explain model predictions using Explainable AI (SHAP).
-- Serve predictions through an API and an interactive dashboard.
-- Build a reproducible ML workflow with experiment tracking, data versioning, tests, and CI/CD.
+Random Forest is the current candidate. The table shows results on the validation split with a budget of at most 20 false alarms. The test split is reserved for final scoring under the [evaluation protocol](docs/PREPROCESSING.md#evaluation-protocol).
 
-## Version 1 scope
+| Model | Mean training CV AP | Validation AP | Detected failures (of 51) | False alarms |
+| --- | ---: | ---: | ---: | ---: |
+| Logistic Regression | 0.4790 | 0.3844 | 21 | 20 |
+| Decision Tree | 0.4065 | 0.4509 | 9 | 3 |
+| Random Forest | **0.7182** | **0.6796** | **35** | **19** |
 
-- Primary task: binary classification of `Machine failure`.
-- Secondary exploration: anomaly detection with Isolation Forest.
-- Explainability: SHAP explanations for model predictions.
-- Interface: FastAPI backend and Streamlit dashboard.
-- MLOps: MLflow, DVC, Docker, and GitHub Actions as the project matures.
+See the [tree comparison](reports/TREE_MODEL_COMPARISON.md) for the configurations, evaluation caveats, and exact reproduction command.
 
-**Important scope note:** AI4I 2020 does not provide a Remaining Useful Life (RUL) target or a full run-to-failure trajectory. Therefore, Version 1 focuses on failure-risk classification, not RUL prediction. A separate time-series dataset such as NASA C-MAPSS may be considered for a later RUL extension.
+## Getting started
 
-## Planned technology stack
+Use Python 3.12 and put the original CSV at `data/raw/ai4i2020.csv` using the [dataset guide](data/README.md). The dev container installs the locked dependencies. In a local Python 3.12 environment, run these commands from the repository root.
 
-| Area | Tools |
-|---|---|
-| Programming | Python |
-| Data processing | Pandas, NumPy |
-| Machine Learning | scikit-learn, XGBoost |
-| Anomaly detection | Isolation Forest |
-| Explainable AI | SHAP |
-| Experiment tracking | MLflow |
-| Data versioning | DVC |
-| API | FastAPI |
-| Dashboard | Streamlit |
-| Storage | PostgreSQL (if required by the application) |
-| Packaging and deployment | Docker |
-| Automation | GitHub Actions |
-| Data/model monitoring | Evidently |
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -q
+python -m src.compare_tree_models
+```
 
-Tools will be introduced incrementally; the initial milestone is data understanding and a reliable baseline.
+| Task | Command or notebook | Result |
+| --- | --- | --- |
+| Validate and explore AI4I | [Data understanding](notebooks/01_data_understanding.ipynb), [EDA](notebooks/02_exploratory_analysis.ipynb) | Schema, quality checks, and feature distributions |
+| Verify the feature pipeline | [Preprocessing guide](docs/PREPROCESSING.md) | Feature roles, split counts, and reproducible transforms |
+| Train the baseline | `python -m src.train_baseline` | [Dummy and Logistic Regression results](reports/LOGISTIC_REGRESSION_BASELINE.md) |
+| Compare alert thresholds | `python -m src.analyze_thresholds` | [Precision–recall and alert counts](reports/LOGISTIC_REGRESSION_THRESHOLDS.md) |
+| Compare class weights | `python -m src.compare_class_weights` | [Unweighted and balanced results](reports/LOGISTIC_REGRESSION_CLASS_WEIGHTS.md) |
+| Compare tree models | `python -m src.compare_tree_models` | [Decision Tree and Random Forest results](reports/TREE_MODEL_COMPARISON.md) |
+
+The four experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
 ## Repository structure
 
+The source modules are organized by responsibility.
+
 ```text
 MachineGuard-AI/
+├── .devcontainer/               # Python 3.12 development environment
+├── .github/workflows/tests.yml    # Dependency checks and pytest
 ├── data/
-│   ├── raw/                 # Original dataset (kept out of Git)
-│   ├── processed/           # Cleaned/transformed data (kept out of Git)
-│   └── README.md            # Dataset source and handling instructions
+│   ├── raw/                      # Original CSV, kept locally
+│   ├── processed/                # Storage reserved for generated data
+│   └── README.md                  # Download, provenance, and attribution
 ├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── DATA_DICTIONARY.md
-│   └── PROJECT_CHARTER.md
-├── notebooks/               # Exploratory analysis
-├── src/                     # Reusable application and ML code
-├── tests/                   # Automated tests
-├── reports/                 # Generated analysis and evaluation reports
-├── .gitignore
+│   ├── ARCHITECTURE.md            # Implemented pipeline and target runtime
+│   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
+│   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
+│   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
+│   └── PROJECT_CHARTER.md         # Scope, goals, and risks
+├── notebooks/
+│   ├── 01_data_understanding.ipynb
+│   └── 02_exploratory_analysis.ipynb
+├── reports/
+│   ├── LOGISTIC_REGRESSION_BASELINE.md
+│   ├── LOGISTIC_REGRESSION_THRESHOLDS.md
+│   ├── LOGISTIC_REGRESSION_CLASS_WEIGHTS.md
+│   ├── TREE_MODEL_COMPARISON.md
+│   └── logistic_thresholds.png
+├── src/
+│   ├── data/validation.py         # AI4I schema, integrity checks, and SHA-256
+│   ├── features/
+│   │   ├── schema.py              # Shared feature and target names
+│   │   └── preprocessing.py      # Splits and fitted transformations
+│   ├── models/
+│   │   ├── evaluation.py          # Cross-validation, thresholds, and metrics
+│   │   └── logistic.py            # Reference model pipeline
+│   ├── analyze_thresholds.py      # CLI for threshold analysis
+│   ├── compare_class_weights.py   # CLI for the class-weight comparison
+│   ├── compare_tree_models.py     # CLI for the tree comparison
+│   └── train_baseline.py          # CLI for training the baseline
+├── tests/                         # Data, preprocessing, and evaluation tests
+├── requirements.in                # Direct dependencies
+├── requirements.txt               # Resolved dependency lock
 ├── LICENSE
 └── README.md
 ```
 
-## Getting started
-
-Use Python 3.12. The dev container selects that runtime and installs the locked dependencies in `requirements.txt`. In a local Python 3.12 environment, run `python -m pip install -r requirements.txt`. Run `python -m pytest -q` to reproduce the checks that GitHub Actions runs on pull requests.
-
-Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
-
-1. Read [the project charter](docs/PROJECT_CHARTER.md).
-2. Review the [dataset documentation](docs/DATA_DICTIONARY.md).
-3. Follow [the dataset acquisition instructions](data/README.md).
-4. Run the [data understanding notebook](notebooks/01_data_understanding.ipynb) in the project Python environment.
-5. Review the [planned architecture](docs/ARCHITECTURE.md).
-6. Follow the [preprocessing guide](docs/PREPROCESSING.md) to verify the stratified split and feature transformations.
-7. Run and review the [Logistic Regression baseline](reports/LOGISTIC_REGRESSION_BASELINE.md).
-8. Compare validation results in the [decision threshold analysis](reports/LOGISTIC_REGRESSION_THRESHOLDS.md).
-9. Review the [Logistic Regression class-weight comparison](reports/LOGISTIC_REGRESSION_CLASS_WEIGHTS.md).
-10. Review the [Decision Tree and Random Forest comparison](reports/TREE_MODEL_COMPARISON.md).
-
-## Dataset and attribution
-
-Dataset: [AI4I 2020 Predictive Maintenance Dataset — UCI Machine Learning Repository](https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+maintenance+dataset)
-
-The dataset is distributed under **CC BY 4.0**. See [data/README.md](data/README.md) for attribution and handling details.
+The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_comparison` remain available.
 
 ## Development roadmap
 
-1. Project foundation and GitHub repository setup.
-2. Dataset acquisition, documentation, and exploratory data analysis.
-3. Data preprocessing and feature engineering.
-4. Supervised model development and evaluation.
-5. Anomaly detection and Explainable AI.
-6. FastAPI service and Streamlit dashboard.
-7. MLOps, testing, containerization, and deployment.
-8. Monitoring, documentation, and final validation.
+The next benchmark milestone compares XGBoost with Random Forest under the same protocol, then selects a candidate for final scoring and documents it in a model card. The later milestones cover DVC data lineage, MLflow tracking and registry, Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
 
-## License
+## Dataset and license
 
-The source code in this repository is released under the MIT License. The dataset has its own license; see the UCI dataset page and [data/README.md](data/README.md).
+[AI4I 2020 Predictive Maintenance Dataset](https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+maintenance+dataset) is distributed under CC BY 4.0. The source code is under [MIT](LICENSE). Dataset handling and attribution are documented in the [dataset guide](data/README.md).

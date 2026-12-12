@@ -3,55 +3,13 @@
 import argparse
 import json
 from pathlib import Path
-from typing import Literal
 
-import numpy as np
-import pandas as pd
 from sklearn.dummy import DummyClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (
-    average_precision_score,
-    confusion_matrix,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
-from sklearn.pipeline import Pipeline, make_pipeline
 
-from src.dataset import load_dataset
-from src.preprocessing import DEFAULT_RANDOM_STATE, build_preprocessor, split_dataset
-
-
-DEFAULT_DATA_PATH = Path("data/raw/ai4i2020.csv")
-DECISION_THRESHOLD = 0.50
-
-
-def evaluate_predictions(
-    y_true: pd.Series, failure_probabilities: np.ndarray, *, threshold: float = DECISION_THRESHOLD
-) -> dict[str, float | int]:
-    """Measure ranking with probabilities and classification at the given threshold."""
-    predicted = failure_probabilities >= threshold
-    tn, fp, fn, tp = confusion_matrix(y_true, predicted, labels=[0, 1]).ravel()
-    return {
-        "average_precision": float(average_precision_score(y_true, failure_probabilities)),
-        "roc_auc": float(roc_auc_score(y_true, failure_probabilities)),
-        "precision": float(precision_score(y_true, predicted, zero_division=0)),
-        "recall": float(recall_score(y_true, predicted, zero_division=0)),
-        "f1": float(f1_score(y_true, predicted, zero_division=0)),
-        "true_negatives": int(tn),
-        "false_positives": int(fp),
-        "false_negatives": int(fn),
-        "true_positives": int(tp),
-    }
-
-
-def build_logistic_baseline(*, class_weight: Literal["balanced"] | None = None) -> Pipeline:
-    """Return the unfitted Logistic Regression baseline with its preprocessing."""
-    return make_pipeline(
-        build_preprocessor(),
-        LogisticRegression(solver="lbfgs", class_weight=class_weight, max_iter=1000),
-    )
+from src.data.validation import DEFAULT_DATA_PATH, load_dataset
+from src.features.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
+from src.models.evaluation import DECISION_THRESHOLD, evaluate_predictions
+from src.models.logistic import build_logistic_baseline
 
 
 def main() -> None:
