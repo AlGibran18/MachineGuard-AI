@@ -82,6 +82,7 @@ Update direct dependencies in `requirements.in` and regenerate the lock with `uv
 7. Run and review the [Logistic Regression baseline](reports/LOGISTIC_REGRESSION_BASELINE.md).
 8. Compare validation results in the [decision threshold analysis](reports/LOGISTIC_REGRESSION_THRESHOLDS.md).
 9. Review the [Logistic Regression class-weight comparison](reports/LOGISTIC_REGRESSION_CLASS_WEIGHTS.md).
+10. Review the [Decision Tree and Random Forest comparison](reports/TREE_MODEL_COMPARISON.md).
 
 ## Dataset and attribution
 
