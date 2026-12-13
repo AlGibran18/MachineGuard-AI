@@ -18,7 +18,8 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Dashboard — implemented | [Streamlit interface](DASHBOARD.md) that calls the prediction API | Display the returned score, alert, run ID, and decision threshold. Handle API validation errors and unavailability. |
 | Compose runtime — implemented | [Docker Compose](DOCKER_COMPOSE.md) with model preparation, a persistent volume, and a CI smoke test | Start from a fresh checkout and compare dashboard output with the API. Recreate both containers and verify the score, decision, threshold, and run ID. |
 | Registry integration — implemented | [GitHub Container Registry releases](GHCR.md) tagged by source commit and recorded by digest | Pull the exact published image on a fresh runner and verify predictions and volume persistence after recreating the services. |
-| Monitoring — planned | Service metrics, a reproducible demo traffic run, and feature and score drift reports | Observe request count, latency, and errors from live demo traffic. Seed a distribution shift and reproduce the drift report. Label all simulated inputs and outcomes. |
+| API monitoring — implemented | [Prometheus metrics and reproducible demo traffic](MONITORING.md) | Verify request counts, response duration, rejections, and prediction alerts against live API traffic. |
+| Drift monitoring — planned | Feature and score distribution reports | Seed a distribution shift and reproduce the drift report. Label simulated inputs and outcomes. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 

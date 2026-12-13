@@ -11,3 +11,4 @@
 !docker/
 !docker/prepare_model.py
 !docker/smoke.py
+!docker/monitoring_smoke.py

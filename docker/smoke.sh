@@ -3,9 +3,10 @@ set -euo pipefail
 
 project="machineguard-smoke-$$-$RANDOM"
 export MACHINEGUARD_DASHBOARD_PORT=0
+export MACHINEGUARD_PROMETHEUS_PORT=0
 
 compose() {
-    docker compose --project-name "$project" "$@"
+    docker compose --project-name "$project" --profile monitoring "$@"
 }
 
 cleanup() {
@@ -27,6 +28,7 @@ compose up --no-build --wait --wait-timeout 120
 address="$(compose port dashboard 8501)"
 curl --fail --silent --show-error --max-time 10 "http://$address/_stcore/health"
 first="$(compose exec -T dashboard python docker/smoke.py)"
+compose exec -T dashboard python docker/monitoring_smoke.py
 
 compose down
 compose up --no-build --wait --wait-timeout 120

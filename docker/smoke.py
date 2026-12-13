@@ -8,14 +8,16 @@ import httpx
 from streamlit.testing.v1 import AppTest
 
 
+SAMPLE_READING = {
+    "machine_type": "M", "air_temperature_k": 303.4, "process_temperature_k": 311.7,
+    "rotational_speed_rpm": 1353, "torque_nm": 44.1, "tool_wear_min": 192,
+}
+
+
 def main() -> None:
-    sample = {
-        "machine_type": "M", "air_temperature_k": 303.4, "process_temperature_k": 311.7,
-        "rotational_speed_rpm": 1353, "torque_nm": 44.1, "tool_wear_min": 192,
-    }
     with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10.0) as client:
         health = client.get("/health").raise_for_status().json()
-        response = client.post("/predict", json=sample).raise_for_status().json()
+        response = client.post("/predict", json=SAMPLE_READING).raise_for_status().json()
     assert health == {"status": "ready", "model_run_id": response["model_run_id"]}
     assert response["decision_threshold"] == 0.2691360414028168
     assert response["alert"] == (response["failure_probability"] >= response["decision_threshold"])

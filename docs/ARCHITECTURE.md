@@ -22,6 +22,7 @@ flowchart LR
     Verify --> Explain["TreeSHAP explanations on the original validation split"]
     Verify --> Serve["FastAPI readiness and prediction endpoints"]
     Serve <-->|"HTTP"| Dashboard["Streamlit operating form and result"]
+    Serve -->|"Metrics scrape"| Prometheus["Prometheus service metrics"]
     Split --> Reference["Training rows without recorded failures"]
     Reference --> Detector["Fit Isolation Forest and set reference threshold"]
     Detector --> Overlap["Compare alerts on the validation split"]
@@ -42,6 +43,7 @@ flowchart LR
 | Explainability | Use the fitted feature names from the verified XGBoost artifact. Reconstruct validation margins with TreeSHAP and report global and individual contributions. | [TreeSHAP report](../reports/XGBOOST_EXPLAINABILITY.md) |
 | Serving | At startup, check the verified run and artifact digests. Keep the fitted pipeline in memory and return predictions with its threshold and run ID. | [FastAPI contract](INFERENCE_API.md) |
 | Dashboard | Send form readings to the API and show readiness, prediction details, and request errors in the browser. | [Streamlit setup](DASHBOARD.md) |
+| API monitoring | Export request counts, response duration, and prediction alerts. Prometheus scrapes the API on the Compose network. | [Monitoring guide](MONITORING.md) |
 | Compose runtime | Prepare a verified MLflow run at a stable volume path. Start the dashboard after the API is healthy and publish the dashboard port. | [Compose setup](DOCKER_COMPOSE.md) |
 
 The data loader and feature pipeline share the same feature names and units. `UDI`, `Product ID`, and failure-mode flags stay outside classifier inputs. Existing CLI modules call the reusable components directly.
