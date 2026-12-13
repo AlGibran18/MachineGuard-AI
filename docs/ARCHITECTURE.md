@@ -14,6 +14,7 @@ flowchart LR
     Model --> Heldout
     Validation --> Report["Reproducible JSON and benchmark reports"]
     Heldout --> Report
+    Report --> Tracking["MLflow SQLite run and evidence"]
 ```
 
 | Layer | Responsibility | Implementation |
@@ -24,6 +25,7 @@ flowchart LR
 | Evaluation | Reuse the same five training folds, compare validation alert thresholds under a common budget, and score the selected model on test. | [Shared evaluation](../src/models/evaluation.py) · [Final scoring](../src/evaluate_final.py) |
 | Verification | Install the Python 3.12 lock and run the automated tests. | [GitHub Actions workflow](../.github/workflows/tests.yml) |
 | Evidence | Document benchmark results, experiment commands, and evaluation limits. | [Reports](../reports) · [Evaluation protocol](PREPROCESSING.md#evaluation-protocol) |
+| Experiment tracking | Record data and code lineage, fixed parameters, validation and test metrics, and evidence in a local SQLite store. | [MLflow tracking](EXPERIMENT_TRACKING.md) |
 
 The data loader and feature pipeline share the same feature names and units. `UDI`, `Product ID`, and failure-mode flags stay outside classifier inputs. Existing CLI modules call the reusable components directly.
 

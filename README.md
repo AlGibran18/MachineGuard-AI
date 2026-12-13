@@ -44,12 +44,17 @@ python -m src.compare_boosting
 | Compare tree models | `python -m src.compare_tree_models` | [Decision Tree and Random Forest results](reports/TREE_MODEL_COMPARISON.md) |
 | Compare boosting | `python -m src.compare_boosting` | [XGBoost and Random Forest results](reports/XGBOOST_COMPARISON.md) |
 | Reproduce final scoring | `python -m src.evaluate_final` | [Fixed-threshold test results and model card](reports/XGBOOST_MODEL_CARD.md) |
+| Record the fixed benchmark in MLflow | `python -m src.track_experiment` | [SQLite run, metrics, and evidence](docs/EXPERIMENT_TRACKING.md) |
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
 ## Dataset versioning
 
 The original CSV is tracked by [a DVC pointer](data/raw/ai4i2020.csv.dvc). A fresh checkout can recover the verified bytes from UCI and seed its local DVC cache. The [dataset guide](data/README.md#dvc-versioning) shows how to install the optional DVC tooling and restore the dataset from a populated cache.
+
+## Experiment tracking
+
+The optional MLflow environment records the fixed XGBoost run in a local SQLite database. Each run includes the DVC version, CSV hash, Git revision, model parameters, validation and test metrics, and the model card. Follow the [tracking guide](docs/EXPERIMENT_TRACKING.md) to install the locked dependencies and reopen a run in the UI.
 
 ## Repository structure
 
@@ -68,6 +73,7 @@ MachineGuard-AI/
 ├── docs/
 │   ├── ARCHITECTURE.md            # Implemented pipeline and target runtime
 │   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
+│   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and run inspection
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   └── PROJECT_CHARTER.md         # Scope, goals, and risks
@@ -100,12 +106,15 @@ MachineGuard-AI/
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
 │   ├── compare_tree_models.py     # CLI for the tree comparison
 │   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
+│   ├── track_experiment.py        # CLI for local SQLite experiment tracking
 │   └── train_baseline.py          # CLI for training the baseline
 ├── tests/                         # Data, preprocessing, and evaluation tests
 ├── requirements.in                # Direct dependencies
 ├── requirements.txt               # Resolved dependency lock
 ├── requirements-dvc.in             # Optional DVC dependency
 ├── requirements-dvc.txt            # Resolved DVC dependency lock
+├── requirements-mlflow.in          # Optional tracking dependency
+├── requirements-mlflow.txt         # Resolved tracking dependency lock
 ├── LICENSE
 └── README.md
 ```
@@ -114,7 +123,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-Final test scoring, the model card, and DVC dataset versioning are complete. The next milestone traces experiments in MLflow, followed by verification of a versioned model artifact. Later milestones cover Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
+Final test scoring, the model card, DVC dataset versioning, and local MLflow tracking are complete. The next milestone packages and verifies a versioned model artifact. Later milestones cover Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
 
 ## Dataset and license
 
