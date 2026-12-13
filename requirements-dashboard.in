@@ -1,0 +1,4 @@
+# Streamlit dashboard with the same pinned dependencies as the benchmark and API.
+-c requirements.txt
+-c requirements-mlflow.txt
+streamlit==1.67.0

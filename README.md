@@ -4,7 +4,7 @@
 
 MachineGuard AI estimates whether an operating-condition observation is associated with a recorded machine failure. Version 1 uses the synthetic **AI4I 2020 Predictive Maintenance Dataset**. The benchmark supports comparison on this dataset. Field reliability and Remaining Useful Life prediction require separate data and evaluation.
 
-[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Dashboard](#dashboard) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Current milestone
 
@@ -53,6 +53,7 @@ python -m src.compare_boosting
 | Compare anomaly and failure alerts | `python -m src.evaluate_anomalies` | [Isolation Forest threshold and validation alert overlap](reports/ISOLATION_FOREST_VALIDATION.md) |
 | Explain a verified XGBoost run | `python -m src.explain_predictions --run-id RUN_ID` | [TreeSHAP feature ranking, example predictions, and additivity checks](reports/XGBOOST_EXPLAINABILITY.md) |
 | Serve a verified XGBoost run | `python -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000` | [FastAPI setup and prediction contract](docs/INFERENCE_API.md) |
+| Open the prediction dashboard | `python -m streamlit run src/dashboard/app.py` | [Local and Codespaces dashboard setup](docs/DASHBOARD.md) |
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
@@ -68,6 +69,10 @@ The optional MLflow environment records the fixed XGBoost run in local SQLite. I
 
 FastAPI loads a finished, verified MLflow model at startup and keeps the fitted pipeline in memory. `GET /health` reports readiness and the run ID. `POST /predict` validates six AI4I features and returns the failure probability, alert decision, threshold, and model run ID. Set `MACHINEGUARD_MODEL_RUN_ID` before starting Uvicorn. [Local setup and request examples](docs/INFERENCE_API.md)
 
+## Dashboard
+
+The Streamlit dashboard sends one AI4I observation to FastAPI and displays the score, alert decision, threshold, and MLflow run ID from the API response. Start FastAPI first, then open the dashboard from a second terminal. The form includes a prefilled validation example. [Setup and troubleshooting](docs/DASHBOARD.md)
+
 ## Repository structure
 
 The source modules are organized by responsibility.
@@ -77,6 +82,7 @@ MachineGuard-AI/
 ├── .devcontainer/               # Python 3.12 development environment
 ├── .dvc/                        # DVC workspace and cache configuration
 ├── .github/workflows/tests.yml    # Dependency checks and pytest
+├── .streamlit/config.toml         # Dashboard theme
 ├── data/
 │   ├── raw/                      # Original CSV, kept locally
 │   │   └── ai4i2020.csv.dvc        # DVC pointer for the benchmark CSV
@@ -85,6 +91,7 @@ MachineGuard-AI/
 ├── docs/
 │   ├── ARCHITECTURE.md            # Implemented pipeline and target runtime
 │   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
+│   ├── DASHBOARD.md               # Local and Codespaces dashboard setup
 │   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and model verification
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
@@ -111,6 +118,9 @@ MachineGuard-AI/
 │   ├── api/
 │   │   ├── app.py                 # FastAPI model startup and prediction endpoints
 │   │   └── schemas.py             # Typed request and response schemas
+│   ├── dashboard/
+│   │   ├── app.py                 # Prediction form, readiness, and result
+│   │   └── client.py              # FastAPI requests and error handling
 │   ├── data/
 │   │   ├── ai4i.py                # Benchmark source, path, and SHA-256
 │   │   ├── restore_ai4i.py        # Verified UCI archive restoration
@@ -140,6 +150,8 @@ MachineGuard-AI/
 ├── requirements.txt               # Resolved dependency lock
 ├── requirements-dvc.in             # Optional DVC dependency
 ├── requirements-dvc.txt            # Resolved DVC dependency lock
+├── requirements-dashboard.in      # Optional Streamlit dependency
+├── requirements-dashboard.txt     # Resolved dashboard dependency lock
 ├── requirements-mlflow.in          # Optional tracking dependency
 ├── requirements-mlflow.txt         # Resolved tracking dependency lock
 ├── LICENSE
@@ -150,7 +162,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The supervised benchmark, dataset lineage, model verification, anomaly detection, TreeSHAP explanations, and local FastAPI inference are complete. The next milestone connects a Streamlit dashboard to the prediction API. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
+The supervised benchmark, dataset lineage, model verification, anomaly detection, TreeSHAP explanations, FastAPI inference, and Streamlit dashboard are complete. The next milestone packages the demo and adds runtime smoke tests. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
 
 ## Dataset and license
 
