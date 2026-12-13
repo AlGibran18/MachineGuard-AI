@@ -39,3 +39,5 @@ bash docker/smoke.sh
 The smoke test builds the image in a separate Compose project, verifies dashboard readiness, and compares the Streamlit result with the live FastAPI response. It then recreates the services and checks for the same score, decision, threshold, and model run ID. It removes its own test volume when finished.
 
 If the API reports a missing run, rerun model preparation and confirm the selected run message. If the dashboard port is busy, set `MACHINEGUARD_DASHBOARD_PORT` to a free port and recreate the services.
+
+Set `MACHINEGUARD_IMAGE` to use a pulled registry image with this Compose configuration. [Run a published image](GHCR.md#run-a-published-image)

@@ -21,4 +21,7 @@ COPY src/ ./src/
 COPY .streamlit/config.toml ./.streamlit/config.toml
 COPY docker/prepare_model.py docker/smoke.py ./docker/
 
+ARG MACHINEGUARD_IMAGE_REVISION
+ENV MACHINEGUARD_IMAGE_REVISION=${MACHINEGUARD_IMAGE_REVISION}
+
 USER machineguard

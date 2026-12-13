@@ -1,4 +1,4 @@
-x-demo-image: &demo-image ${COMPOSE_PROJECT_NAME}-app:local
+x-demo-image: &demo-image ${MACHINEGUARD_IMAGE:-${COMPOSE_PROJECT_NAME}-app:local}
 
 services:
   prepare-model:
