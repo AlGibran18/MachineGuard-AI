@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 
 import httpx
 from streamlit.testing.v1 import AppTest
@@ -19,9 +20,10 @@ def main() -> None:
     assert response["decision_threshold"] == 0.2691360414028168
     assert response["alert"] == (response["failure_probability"] >= response["decision_threshold"])
 
-    dashboard = AppTest.from_file("src/dashboard/app.py").run(timeout=20)
+    entrypoint = Path(__file__).resolve().parents[1] / "src" / "dashboard" / "app.py"
+    dashboard = AppTest.from_file(str(entrypoint), default_timeout=20).run()
     assert not dashboard.exception and dashboard.success[0].value == "Prediction API ready"
-    dashboard.form_submit_button[0].click().run(timeout=20)
+    dashboard.form_submit_button[0].click().run()
     assert not dashboard.exception
     assert [item.value for item in dashboard.metric] == [
         f"{response['failure_probability']:.4%}", f"{response['decision_threshold']:.4%}",
