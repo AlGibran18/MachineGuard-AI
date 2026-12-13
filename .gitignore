@@ -223,7 +223,8 @@ __marimo__/
 .streamlit/secrets.toml
 
 # MachineGuard AI data and generated artifacts
-data/raw/*
+# Match entries inside raw/ while keeping the directory visible to DVC.
+data/raw/?*
 !data/raw/.gitkeep
 !data/raw/ai4i2020.csv.dvc
 /.venv-dvc/
