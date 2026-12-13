@@ -228,6 +228,7 @@ data/raw/?*
 !data/raw/.gitkeep
 !data/raw/ai4i2020.csv.dvc
 /.venv-dvc/
+/.venv-mlflow/
 data/processed/*
 !data/processed/.gitkeep
 artifacts/

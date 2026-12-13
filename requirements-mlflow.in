@@ -1,0 +1,5 @@
+# Optional local experiment tracking with the existing benchmark pins
+-c requirements.txt
+mlflow==3.18.1
+# MLflow's SQL store uses an ORM loader deprecated in SQLAlchemy 2.1.
+sqlalchemy<2.1
