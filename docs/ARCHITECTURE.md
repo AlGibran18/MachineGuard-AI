@@ -18,7 +18,7 @@ flowchart LR
 
 | Layer | Responsibility | Implementation |
 | --- | --- | --- |
-| Data | Validate schema, readings, labels, and duplicate predictors. Record the hash of the bytes read. | [Dataset validation](../src/data/validation.py) |
+| Data | Recover the DVC-tracked UCI CSV, verify its SHA-256, and validate schema, readings, labels, and duplicate predictors. | [DVC recovery](../data/README.md#dvc-versioning) · [Dataset validation](../src/data/validation.py) |
 | Features | Select six candidate inputs and the recorded target. Split stratified rows and construct the unfitted encoder and scaler. | [Schema](../src/features/schema.py) · [Preprocessing](../src/features/preprocessing.py) |
 | Models | Construct the Logistic Regression reference and tree candidates. Compare XGBoost with Random Forest. | [Reference pipeline](../src/models/logistic.py) · [Tree comparison](../src/compare_tree_models.py) · [XGBoost comparison](../src/compare_boosting.py) |
 | Evaluation | Reuse the same five training folds, compare validation alert thresholds under a common budget, and score the selected model on test. | [Shared evaluation](../src/models/evaluation.py) · [Final scoring](../src/evaluate_final.py) |

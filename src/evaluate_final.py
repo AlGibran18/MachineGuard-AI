@@ -4,13 +4,13 @@ import argparse
 import json
 from pathlib import Path
 
-from src.data.validation import DEFAULT_DATA_PATH, load_dataset
+from src.data.ai4i import BENCHMARK_SHA256, DEFAULT_DATA_PATH
+from src.data.validation import load_dataset
 from src.features.preprocessing import DEFAULT_RANDOM_STATE, DataSplits, split_dataset
 from src.models.boosting import build_xgboost
 from src.models.evaluation import evaluate_predictions
 
 
-BENCHMARK_SHA256 = "dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e"
 FINAL_THRESHOLD = 0.2691360414028168
 
 

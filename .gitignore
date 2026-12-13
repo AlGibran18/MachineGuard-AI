@@ -225,6 +225,8 @@ __marimo__/
 # MachineGuard AI data and generated artifacts
 data/raw/*
 !data/raw/.gitkeep
+!data/raw/ai4i2020.csv.dvc
+/.venv-dvc/
 data/processed/*
 !data/processed/.gitkeep
 artifacts/
