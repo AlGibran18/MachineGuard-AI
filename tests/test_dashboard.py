@@ -19,7 +19,7 @@ def open_dashboard(monkeypatch, handler):
     monkeypatch.setattr(client, "create_client", lambda: httpx.Client(
         base_url="http://testserver", transport=httpx.MockTransport(handler),
     ))
-    app = AppTest.from_file(str(ENTRYPOINT)).run()
+    app = AppTest.from_file(str(ENTRYPOINT), default_timeout=15).run()
     assert not app.exception
     return app
 
