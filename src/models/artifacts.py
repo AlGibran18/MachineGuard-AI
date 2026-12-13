@@ -6,6 +6,7 @@ from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from platform import python_version
+from tempfile import TemporaryDirectory
 
 import mlflow.sklearn
 import numpy as np
@@ -19,6 +20,7 @@ from sklearn.pipeline import Pipeline
 from src.data.ai4i import BENCHMARK_SHA256
 from src.data.validation import load_dataset
 from src.features.preprocessing import DataPartition, split_dataset
+from src.features.schema import FEATURE_COLUMNS
 
 
 ARTIFACT_PATH = "model"
@@ -37,6 +39,12 @@ class ModelSnapshot:
     validation_inputs: pd.DataFrame
     validation_probabilities: np.ndarray
     dataset_path: Path
+
+
+@dataclass(frozen=True)
+class ModelArtifact:
+    pipeline: Pipeline
+    threshold: float
 
 
 @dataclass(frozen=True)
@@ -110,14 +118,12 @@ def save_model_bundle(
     return sha256(content).hexdigest()
 
 
-def load_verified_model_bundle(
+def _checked_manifest(
     directory: Path,
     manifest_sha256: str,
     run_id: str,
     dataset_sha256: str,
-    validation_inputs: pd.DataFrame,
-) -> VerifiedModel:
-    """Read the persisted pipeline after checking its hashes, scores, and decisions."""
+) -> dict:
     manifest_path = directory / MANIFEST_NAME
     if manifest_path.is_symlink():
         raise ValueError("The model manifest cannot be a symbolic link.")
@@ -129,6 +135,52 @@ def load_verified_model_bundle(
         raise ValueError("The model manifest refers to a different run or dataset.")
     if package_hashes(directory) != manifest["files_sha256"]:
         raise ValueError("A model bundle file differs from the checksummed manifest.")
+    return manifest
+
+
+def _model_threshold(manifest: dict) -> float:
+    threshold = float(manifest["decision_threshold"])
+    if not 0.0 <= threshold <= 1.0:
+        raise ValueError("The model decision threshold must be between zero and one.")
+    return threshold
+
+
+def require_verified_run(run: Run) -> None:
+    """Require the verification recorded by the benchmark tracking command."""
+    if run.info.status != "FINISHED" or run.data.tags.get("model.verification") != "passed":
+        raise ValueError("Choose a finished run that passed model artifact verification.")
+
+
+def load_serving_artifact(client: MlflowClient, run: Run) -> ModelArtifact:
+    """Load a verified benchmark artifact without reading or scoring the dataset."""
+    require_verified_run(run)
+    manifest_sha256 = run.data.tags.get(MANIFEST_TAG)
+    if not manifest_sha256 or run.data.params.get("dataset_sha256") != BENCHMARK_SHA256:
+        raise ValueError("The run must reference a model manifest for the original benchmark.")
+    with TemporaryDirectory(prefix="machineguard-model-") as staging:
+        directory = Path(client.download_artifacts(run.info.run_id, ARTIFACT_PATH, dst_path=staging))
+        manifest = _checked_manifest(directory, manifest_sha256, run.info.run_id, BENCHMARK_SHA256)
+        threshold = _model_threshold(manifest)
+        if threshold != float(run.data.params["decision_threshold"]):
+            raise ValueError("The manifest and MLflow run disagree on the decision threshold.")
+        if tuple(column["name"] for column in manifest["feature_schema"]) != FEATURE_COLUMNS:
+            raise ValueError("The model manifest uses a different input schema.")
+        model = skops.io.load(directory / MODEL_FILE, trusted=TRUSTED_MODEL_TYPES)
+
+    if tuple(model.feature_names_in_) != FEATURE_COLUMNS:
+        raise ValueError("The fitted pipeline uses a different input schema.")
+    return ModelArtifact(model, threshold)
+
+
+def load_verified_model_bundle(
+    directory: Path,
+    manifest_sha256: str,
+    run_id: str,
+    dataset_sha256: str,
+    validation_inputs: pd.DataFrame,
+) -> VerifiedModel:
+    """Read the persisted pipeline after checking its hashes, scores, and decisions."""
+    manifest = _checked_manifest(directory, manifest_sha256, run_id, dataset_sha256)
 
     feature_schema = [{"name": name, "dtype": str(dtype)} for name, dtype in validation_inputs.dtypes.items()]
     if feature_schema != manifest["feature_schema"]:
@@ -144,7 +196,7 @@ def load_verified_model_bundle(
         scores, expected_scores, rtol=SCORE_RTOL, atol=SCORE_ATOL
     ):
         raise ValueError("The reloaded model scores differ beyond the required tolerance.")
-    threshold = float(manifest["decision_threshold"])
+    threshold = _model_threshold(manifest)
     decisions = (scores >= threshold).astype(int)
     if not np.array_equal(decisions, reference["decisions"]):
         raise ValueError("The reloaded model changes one or more threshold decisions.")
