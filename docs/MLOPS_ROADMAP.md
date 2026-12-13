@@ -16,7 +16,8 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Explainability — implemented | [TreeSHAP feature ranking and individual explanations](../reports/XGBOOST_EXPLAINABILITY.md) for the verified XGBoost artifact | Match the fitted feature order and reconstruct the raw margin on all 1,500 validation rows. |
 | Inference API — implemented | [FastAPI prediction and readiness endpoints](INFERENCE_API.md) backed by a verified MLflow artifact | Match API scores and alerts to the local artifact, check malformed requests, and fail startup for missing or corrupt artifacts. |
 | Dashboard — implemented | [Streamlit interface](DASHBOARD.md) that calls the prediction API | Display the returned score, alert, run ID, and decision threshold. Handle API validation errors and unavailability. |
-| CI/CD and runtime — planned | Docker images and Docker Compose, artifact or registry integration, and automated runtime smoke tests | Start services from a fresh checkout, wait for healthy endpoints, replay a known request, and verify the resulting score and model version. |
+| Compose runtime — implemented | [Docker Compose](DOCKER_COMPOSE.md) with model preparation, a persistent volume, and a CI smoke test | Start from a fresh checkout and compare dashboard output with the API. Recreate both containers and verify the score, decision, threshold, and run ID. |
+| Registry integration — planned | A registry for images or verified model artifacts | Record the version selected for each deployment and verify that the deployed service can load it. |
 | Monitoring — planned | Service metrics, a reproducible demo traffic run, and feature and score drift reports | Observe request count, latency, and errors from live demo traffic. Seed a distribution shift and reproduce the drift report. Label all simulated inputs and outcomes. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
@@ -40,7 +41,7 @@ MachineGuard-AI/
 │   ├── dashboard/              # Streamlit portfolio demo
 │   └── observability/          # Serving instrumentation and demo traffic
 ├── tests/                       # Unit, contract, and runtime smoke tests
-└── docker-compose.yaml          # Local serving and monitoring stack
+└── compose.yaml                 # Local serving stack and future monitoring services
 ```
 
 ## Review and promotion

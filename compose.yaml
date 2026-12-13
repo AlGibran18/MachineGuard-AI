@@ -1,0 +1,61 @@
+x-demo-image: &demo-image ${COMPOSE_PROJECT_NAME}-app:local
+
+services:
+  prepare-model:
+    image: *demo-image
+    pull_policy: never
+    profiles: [setup]
+    command: [python, docker/prepare_model.py]
+    environment:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /workspace
+      GIT_OPTIONAL_LOCKS: "0"
+    volumes:
+      - .:/workspace:ro
+      - model-state:/state
+
+  api:
+    image: *demo-image
+    build: .
+    environment:
+      MACHINEGUARD_MLFLOW_STORE: /state/mlruns
+    command:
+      - sh
+      - -ec
+      - |
+        if [ ! -s /state/run-id ]; then
+          echo 'Prepare a verified model with docker compose run --rm prepare-model.' >&2
+          exit 1
+        fi
+        export MACHINEGUARD_MODEL_RUN_ID="$$(cat /state/run-id)"
+        exec python -m uvicorn src.api.app:app --host 0.0.0.0 --port 8000
+    volumes:
+      - model-state:/state
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  dashboard:
+    image: *demo-image
+    pull_policy: never
+    environment:
+      MACHINEGUARD_API_URL: http://api:8000
+    command: [python, -m, streamlit, run, src/dashboard/app.py, --server.headless, "true", --server.address, "0.0.0.0", --server.port, "8501", --browser.gatherUsageStats, "false"]
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MACHINEGUARD_DASHBOARD_PORT:-8501}:8501"
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+volumes:
+  model-state:
