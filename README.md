@@ -4,7 +4,7 @@
 
 MachineGuard AI estimates whether an operating-condition observation is associated with a recorded machine failure. Version 1 uses the synthetic **AI4I 2020 Predictive Maintenance Dataset**. The benchmark supports comparison on this dataset. Field reliability and Remaining Useful Life prediction require separate data and evaluation.
 
-[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Dashboard](#dashboard) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Dashboard](#dashboard) · [Docker Compose](#docker-compose) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Current milestone
 
@@ -73,6 +73,18 @@ FastAPI loads a finished, verified MLflow model at startup and keeps the fitted 
 
 The Streamlit dashboard sends one AI4I observation to FastAPI and displays the score, alert decision, threshold, and MLflow run ID from the API response. Start FastAPI first, then open the dashboard from a second terminal. The form includes a prefilled validation example. [Setup and troubleshooting](docs/DASHBOARD.md)
 
+## Docker Compose
+
+Build the shared image, prepare a verified model, and start the two services from the repository root.
+
+```bash
+docker compose build api
+docker compose run --rm prepare-model
+docker compose up --wait
+```
+
+Open the dashboard on port `8501`. The first setup writes the verified MLflow run to a named volume. Subsequent starts reuse that run. The CI smoke test recreates both containers and checks that the prediction and run ID match before and after recreation. [Compose setup and troubleshooting](docs/DOCKER_COMPOSE.md)
+
 ## Repository structure
 
 The source modules are organized by responsibility.
@@ -80,9 +92,12 @@ The source modules are organized by responsibility.
 ```text
 MachineGuard-AI/
 ├── .devcontainer/               # Python 3.12 development environment
+├── .dockerignore                # Allowlist for the image build context
 ├── .dvc/                        # DVC workspace and cache configuration
 ├── .github/workflows/tests.yml    # Dependency checks and pytest
 ├── .streamlit/config.toml         # Dashboard theme
+├── Dockerfile                    # Image shared by model preparation, API, and dashboard
+├── compose.yaml                  # Services, health checks, and model volume
 ├── data/
 │   ├── raw/                      # Original CSV, kept locally
 │   │   └── ai4i2020.csv.dvc        # DVC pointer for the benchmark CSV
@@ -92,11 +107,16 @@ MachineGuard-AI/
 │   ├── ARCHITECTURE.md            # Implemented pipeline and target runtime
 │   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
 │   ├── DASHBOARD.md               # Local and Codespaces dashboard setup
+│   ├── DOCKER_COMPOSE.md           # Container setup and integration checks
 │   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and model verification
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   └── PROJECT_CHARTER.md         # Scope, goals, and risks
+├── docker/
+│   ├── prepare_model.py          # Verify and select the Compose model run
+│   ├── smoke.py                  # Compare dashboard output with the live API
+│   └── smoke.sh                  # Verify startup and volume persistence
 ├── notebooks/
 │   ├── 01_data_understanding.ipynb
 │   └── 02_exploratory_analysis.ipynb
@@ -162,7 +182,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The supervised benchmark, dataset lineage, model verification, anomaly detection, TreeSHAP explanations, FastAPI inference, and Streamlit dashboard are complete. The next milestone packages the demo and adds runtime smoke tests. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
+The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a local Compose stack with a CI smoke test. The roadmap covers registry integration and monitoring as later milestones. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Dataset and license
 

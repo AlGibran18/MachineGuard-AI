@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project="machineguard-smoke-$$-$RANDOM"
+export MACHINEGUARD_DASHBOARD_PORT=0
+
+compose() {
+    docker compose --project-name "$project" "$@"
+}
+
+cleanup() {
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        compose logs >&2 || true
+    fi
+    compose down --volumes || true
+}
+trap cleanup EXIT
+
+compose build api
+compose run --rm -T prepare-model
+compose up --wait --wait-timeout 120
+address="$(compose port dashboard 8501)"
+curl --fail --silent --show-error --max-time 10 "http://$address/_stcore/health"
+first="$(compose exec -T dashboard python docker/smoke.py)"
+
+compose down
+compose up --wait --wait-timeout 120
+second="$(compose exec -T dashboard python docker/smoke.py)"
+if [ "$first" != "$second" ]; then
+    printf 'Prediction changed after recreation.\nBefore: %s\nAfter: %s\n' "$first" "$second" >&2
+    exit 1
+fi
+printf 'Prediction and model run preserved after container recreation.\n%s\n' "$second"

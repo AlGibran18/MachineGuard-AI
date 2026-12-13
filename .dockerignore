@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!requirements-mlflow.txt
+!requirements-dashboard.txt
+!src/
+!src/**
+**/__pycache__/
+**/*.pyc
+!.streamlit/
+!.streamlit/config.toml
+!docker/
+!docker/prepare_model.py
+!docker/smoke.py
