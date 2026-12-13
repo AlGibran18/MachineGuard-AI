@@ -15,6 +15,10 @@ flowchart LR
     Validation --> Report["Reproducible JSON and benchmark reports"]
     Heldout --> Report
     Report --> Tracking["MLflow SQLite run and evidence"]
+    Model --> Artifact["Fitted pipeline and manifest"]
+    Tracking --> Artifact
+    Artifact --> Verify["Reload in a separate process and check validation parity"]
+    Validation --> Verify
 ```
 
 | Layer | Responsibility | Implementation |
@@ -26,12 +30,13 @@ flowchart LR
 | Verification | Install the Python 3.12 lock and run the automated tests. | [GitHub Actions workflow](../.github/workflows/tests.yml) |
 | Evidence | Document benchmark results, experiment commands, and evaluation limits. | [Reports](../reports) · [Evaluation protocol](PREPROCESSING.md#evaluation-protocol) |
 | Experiment tracking | Record data and code lineage, fixed parameters, validation and test metrics, and evidence in a local SQLite store. | [MLflow tracking](EXPERIMENT_TRACKING.md) |
+| Model artifact | Keep fitted preprocessing and XGBoost together in an MLflow run. Verify the manifest and reproduce scores and alert decisions on the validation split after reloading. | [Model verification](EXPERIMENT_TRACKING.md#verify-a-saved-model) |
 
 The data loader and feature pipeline share the same feature names and units. `UDI`, `Product ID`, and failure-mode flags stay outside classifier inputs. Existing CLI modules call the reusable components directly.
 
 ## Target serving and MLOps architecture
 
-The components in this diagram belong to the planned milestones.
+This diagram shows how the existing MLflow model artifact fits into the planned serving pipeline.
 
 ```mermaid
 flowchart LR
