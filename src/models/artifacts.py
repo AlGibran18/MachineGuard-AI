@@ -11,8 +11,14 @@ import mlflow.sklearn
 import numpy as np
 import pandas as pd
 import skops.io
+from mlflow import MlflowClient
+from mlflow.entities import Run
 from mlflow.models import infer_signature
 from sklearn.pipeline import Pipeline
+
+from src.data.ai4i import BENCHMARK_SHA256
+from src.data.validation import load_dataset
+from src.features.preprocessing import DataPartition, split_dataset
 
 
 ARTIFACT_PATH = "model"
@@ -31,6 +37,14 @@ class ModelSnapshot:
     validation_inputs: pd.DataFrame
     validation_probabilities: np.ndarray
     dataset_path: Path
+
+
+@dataclass(frozen=True)
+class VerifiedModel:
+    pipeline: Pipeline
+    threshold: float
+    failure_probabilities: np.ndarray
+    verification: dict[str, float | int]
 
 
 def package_hashes(directory: Path) -> dict[str, str]:
@@ -96,14 +110,14 @@ def save_model_bundle(
     return sha256(content).hexdigest()
 
 
-def verify_model_bundle(
+def load_verified_model_bundle(
     directory: Path,
     manifest_sha256: str,
     run_id: str,
     dataset_sha256: str,
     validation_inputs: pd.DataFrame,
-) -> dict[str, float | int]:
-    """Read the persisted pipeline and check validation scores and decisions."""
+) -> VerifiedModel:
+    """Read the persisted pipeline after checking its hashes, scores, and decisions."""
     manifest_path = directory / MANIFEST_NAME
     if manifest_path.is_symlink():
         raise ValueError("The model manifest cannot be a symbolic link.")
@@ -130,14 +144,48 @@ def verify_model_bundle(
         scores, expected_scores, rtol=SCORE_RTOL, atol=SCORE_ATOL
     ):
         raise ValueError("The reloaded model scores differ beyond the required tolerance.")
-    decisions = (scores >= manifest["decision_threshold"]).astype(int)
+    threshold = float(manifest["decision_threshold"])
+    decisions = (scores >= threshold).astype(int)
     if not np.array_equal(decisions, reference["decisions"]):
         raise ValueError("The reloaded model changes one or more threshold decisions.")
 
-    return {
+    verification = {
         "validation_rows": len(scores),
         "matching_decisions": len(decisions),
         "max_absolute_score_difference": float(np.max(np.abs(scores - expected_scores), initial=0.0)),
         "rtol": SCORE_RTOL,
         "atol": SCORE_ATOL,
     }
+    return VerifiedModel(model, threshold, scores, verification)
+
+
+def verify_model_bundle(
+    directory: Path,
+    manifest_sha256: str,
+    run_id: str,
+    dataset_sha256: str,
+    validation_inputs: pd.DataFrame,
+) -> dict[str, float | int]:
+    """Return the validation parity results for a saved pipeline."""
+    return load_verified_model_bundle(
+        directory, manifest_sha256, run_id, dataset_sha256, validation_inputs
+    ).verification
+
+
+def load_run_validation(
+    client: MlflowClient, run: Run, dataset_path: Path
+) -> tuple[VerifiedModel, DataPartition]:
+    """Reconstruct the validation partition and verify the run's saved pipeline."""
+    data, dataset_sha256 = load_dataset(dataset_path)
+    if dataset_sha256 != BENCHMARK_SHA256:
+        raise ValueError("The CSV SHA-256 differs from the original benchmark.")
+    manifest_sha256 = run.data.tags.get(MANIFEST_TAG)
+    if not manifest_sha256 or run.data.params.get("dataset_sha256") != dataset_sha256:
+        raise ValueError("The run must reference a model manifest for this dataset version.")
+
+    validation = split_dataset(data, random_state=int(run.data.params["split_seed"])).validation
+    bundle = Path(client.download_artifacts(run.info.run_id, ARTIFACT_PATH))
+    model = load_verified_model_bundle(
+        bundle, manifest_sha256, run.info.run_id, dataset_sha256, validation.X
+    )
+    return model, validation
