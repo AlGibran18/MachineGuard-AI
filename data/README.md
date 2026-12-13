@@ -8,7 +8,11 @@ Official source: https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+ma
 
 The dataset is a synthetic predictive-maintenance benchmark published through the UCI Machine Learning Repository. The original CSV contains 10,000 observations and 14 columns.
 
-## Download instructions
+## Restore the original CSV
+
+From the repository root, use `python -m src.data.restore_ai4i` to download the official ZIP, extract `ai4i2020.csv`, and verify its SHA-256 before writing `data/raw/ai4i2020.csv`. Use `--archive /path/to/uci.zip` for an archive you already downloaded. The command checks an existing CSV and preserves it if its contents differ.
+
+To download it manually, follow the steps below and run `python -m src.data.restore_ai4i` afterward to verify the file.
 
 1. Open the official UCI dataset page above.
 2. Use the **Download** option on that page to get the original ZIP archive.
@@ -19,13 +23,32 @@ The dataset is a synthetic predictive-maintenance benchmark published through th
 
 5. Do not edit the raw file. Cleaning and transformations should produce separate files under `data/processed/`.
 
-The CSV acquired for the initial validation has SHA-256 `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`. The [data understanding notebook](../notebooks/01_data_understanding.ipynb) prints the hash for each run.
+The benchmark CSV has SHA-256 `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`. The [data understanding notebook](../notebooks/01_data_understanding.ipynb) prints the hash for each run.
+
+## DVC versioning
+
+Git tracks [the DVC pointer](raw/ai4i2020.csv.dvc), which records MD5 `f0adaa9c5e25366c6df1cc2684479871` and the size of 522,048 bytes. Each checkout can populate its local DVC cache from the official UCI archive without credentials. A shared DVC remote can be configured separately when there is a shared storage destination.
+
+From a clean checkout in Codespaces, set up the optional DVC environment and seed the cache.
+
+```bash
+python -m venv .venv-dvc
+source .venv-dvc/bin/activate
+python -m pip install -r requirements-dvc.txt
+python -m src.data.restore_ai4i
+dvc commit data/raw/ai4i2020.csv.dvc
+dvc status data/raw/ai4i2020.csv.dvc
+```
+
+On Windows PowerShell, activate the environment with `.\.venv-dvc\Scripts\Activate.ps1`. If DVC reports a site-cache permission error, set `$env:DVC_SITE_CACHE_DIR = Join-Path $PWD '.dvc/tmp/site-cache'` before running DVC. The restore command verifies the benchmark bytes before the commit command adds them to the local cache. A successful seed leaves the Git-tracked pointer unchanged. Run `deactivate` before returning to the benchmark environment.
+
+When the object is already in the DVC cache and the workspace file is missing, restore it with `dvc checkout data/raw/ai4i2020.csv.dvc`. Run `python -m src.data.restore_ai4i` to confirm the restored file's SHA-256.
 
 ## Folder policy
 
 - `data/raw/`: original downloaded source data; keep it unchanged.
 - `data/processed/`: generated datasets after validation or preprocessing.
-- Raw and processed data files are excluded from ordinary Git commits. Data versioning will be introduced with DVC so the repository can record data versions without repeatedly committing generated data files.
+- Git excludes raw and processed data bytes. The DVC pointer records the original CSV version, and the local DVC cache stores the object.
 
 The `.gitkeep` files only preserve the empty folder structure; they are not datasets.
 

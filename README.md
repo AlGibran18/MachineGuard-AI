@@ -25,10 +25,11 @@ See the [tree comparison](reports/TREE_MODEL_COMPARISON.md) and [XGBoost compari
 
 ## Getting started
 
-Use Python 3.12 and put the original CSV at `data/raw/ai4i2020.csv` using the [dataset guide](data/README.md). The dev container installs the locked dependencies. In a local Python 3.12 environment, run these commands from the repository root.
+Use Python 3.12 and restore the original CSV with `python -m src.data.restore_ai4i`. The command checks the benchmark SHA-256 and writes the CSV to `data/raw/ai4i2020.csv`. The dev container installs the locked benchmark dependencies. In a local Python 3.12 environment, run these commands from the repository root.
 
 ```bash
 python -m pip install -r requirements.txt
+python -m src.data.restore_ai4i
 python -m pytest -q
 python -m src.compare_boosting
 ```
@@ -46,6 +47,10 @@ python -m src.compare_boosting
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
+## Dataset versioning
+
+The original CSV is tracked by [a DVC pointer](data/raw/ai4i2020.csv.dvc). A fresh checkout can recover the verified bytes from UCI and seed its local DVC cache. The [dataset guide](data/README.md#dvc-versioning) shows how to install the optional DVC tooling and restore the dataset from a populated cache.
+
 ## Repository structure
 
 The source modules are organized by responsibility.
@@ -53,9 +58,11 @@ The source modules are organized by responsibility.
 ```text
 MachineGuard-AI/
 ├── .devcontainer/               # Python 3.12 development environment
+├── .dvc/                        # DVC workspace and cache configuration
 ├── .github/workflows/tests.yml    # Dependency checks and pytest
 ├── data/
 │   ├── raw/                      # Original CSV, kept locally
+│   │   └── ai4i2020.csv.dvc        # DVC pointer for the benchmark CSV
 │   ├── processed/                # Storage reserved for generated data
 │   └── README.md                  # Download, provenance, and attribution
 ├── docs/
@@ -76,7 +83,10 @@ MachineGuard-AI/
 │   ├── XGBOOST_MODEL_CARD.md
 │   └── logistic_thresholds.png
 ├── src/
-│   ├── data/validation.py         # AI4I schema, integrity checks, and SHA-256
+│   ├── data/
+│   │   ├── ai4i.py                # Benchmark source, path, and SHA-256
+│   │   ├── restore_ai4i.py        # Verified UCI archive restoration
+│   │   └── validation.py          # AI4I schema and integrity checks
 │   ├── features/
 │   │   ├── schema.py              # Shared feature and target names
 │   │   └── preprocessing.py      # Splits and fitted transformations
@@ -94,6 +104,8 @@ MachineGuard-AI/
 ├── tests/                         # Data, preprocessing, and evaluation tests
 ├── requirements.in                # Direct dependencies
 ├── requirements.txt               # Resolved dependency lock
+├── requirements-dvc.in             # Optional DVC dependency
+├── requirements-dvc.txt            # Resolved DVC dependency lock
 ├── LICENSE
 └── README.md
 ```
@@ -102,7 +114,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-Final test scoring and the model card are complete. The next milestone records dataset and model lineage with DVC and MLflow and verifies a versioned model artifact. Later milestones cover Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
+Final test scoring, the model card, and DVC dataset versioning are complete. The next milestone traces experiments in MLflow, followed by verification of a versioned model artifact. Later milestones cover Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
 
 ## Dataset and license
 

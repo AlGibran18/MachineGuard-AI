@@ -1,0 +1,2 @@
+# Optional tooling for dataset versioning
+dvc==3.67.1

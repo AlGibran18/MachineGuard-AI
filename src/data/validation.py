@@ -8,10 +8,10 @@ import numpy as np
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_integer_dtype, is_numeric_dtype, is_string_dtype
 
+from src.data.ai4i import DEFAULT_DATA_PATH as DEFAULT_DATA_PATH
 from src.features.schema import CATEGORICAL_FEATURE, FEATURE_COLUMNS, NUMERIC_FEATURES, TARGET_COLUMN
 
 
-DEFAULT_DATA_PATH = Path("data/raw/ai4i2020.csv")
 LABEL_COLUMNS = (TARGET_COLUMN, "TWF", "HDF", "PWF", "OSF", "RNF")
 EXPECTED_COLUMNS = ("UDI", "Product ID", *FEATURE_COLUMNS, *LABEL_COLUMNS)
 INTEGER_COLUMNS = ("UDI", "Rotational speed [rpm]", "Tool wear [min]", *LABEL_COLUMNS)
