@@ -20,6 +20,7 @@ flowchart LR
     Artifact --> Verify["Reload in a separate process and check validation parity"]
     Validation --> Verify
     Verify --> Explain["TreeSHAP explanations on the original validation split"]
+    Verify --> Serve["FastAPI readiness and prediction endpoints"]
     Split --> Reference["Training rows without recorded failures"]
     Reference --> Detector["Fit Isolation Forest and set reference threshold"]
     Detector --> Overlap["Compare alerts on the validation split"]
@@ -38,12 +39,13 @@ flowchart LR
 | Model artifact | Keep fitted preprocessing and XGBoost together in an MLflow run. Verify the manifest and reproduce scores and alert decisions on the validation split after reloading. | [Model verification](EXPERIMENT_TRACKING.md#verify-a-saved-model) |
 | Anomaly detection | Fit Isolation Forest and its threshold using training rows without recorded failures. Compare its validation alerts with fixed XGBoost alerts. | [Detector](../src/anomaly/isolation_forest.py) · [Validation report](../reports/ISOLATION_FOREST_VALIDATION.md) |
 | Explainability | Use the fitted feature names from the verified XGBoost artifact. Reconstruct validation margins with TreeSHAP and report global and individual contributions. | [TreeSHAP report](../reports/XGBOOST_EXPLAINABILITY.md) |
+| Serving | At startup, check the verified run and artifact digests. Keep the fitted pipeline in memory and return predictions with its threshold and run ID. | [FastAPI contract](INFERENCE_API.md) |
 
 The data loader and feature pipeline share the same feature names and units. `UDI`, `Product ID`, and failure-mode flags stay outside classifier inputs. Existing CLI modules call the reusable components directly.
 
 ## Target serving and MLOps architecture
 
-This diagram shows how the existing MLflow model artifact fits into the planned serving pipeline.
+This diagram places the implemented MLflow artifact and FastAPI service in the planned demo stack.
 
 ```mermaid
 flowchart LR

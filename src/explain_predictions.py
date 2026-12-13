@@ -13,7 +13,14 @@ from scipy.special import expit
 
 from src.data.ai4i import DEFAULT_DATA_PATH
 from src.features.preprocessing import DataPartition
-from src.models.artifacts import MANIFEST_TAG, SCORE_ATOL, SCORE_RTOL, VerifiedModel, load_run_validation
+from src.models.artifacts import (
+    MANIFEST_TAG,
+    SCORE_ATOL,
+    SCORE_RTOL,
+    VerifiedModel,
+    load_run_validation,
+    require_verified_run,
+)
 from src.models.explainability import MARGIN_ATOL, MARGIN_RTOL, explain_margins, select_example_positions
 from src.track_experiment import tracking_uri
 
@@ -95,8 +102,7 @@ def main() -> None:
     try:
         client = MlflowClient(tracking_uri=tracking_uri(args.store))
         run = client.get_run(args.run_id)
-        if run.info.status != "FINISHED" or run.data.tags.get("model.verification") != "passed":
-            raise ValueError("Choose a finished run that passed model artifact verification.")
+        require_verified_run(run)
         model, validation = load_run_validation(client, run, args.data)
         results = explain_validation(model, validation)
         report = {
