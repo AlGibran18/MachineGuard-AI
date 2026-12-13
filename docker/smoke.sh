@@ -17,15 +17,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-compose build api
+if [ -n "${MACHINEGUARD_IMAGE:-}" ]; then
+    docker image inspect "$MACHINEGUARD_IMAGE" >/dev/null
+else
+    compose build api
+fi
 compose run --rm -T prepare-model
-compose up --wait --wait-timeout 120
+compose up --no-build --wait --wait-timeout 120
 address="$(compose port dashboard 8501)"
 curl --fail --silent --show-error --max-time 10 "http://$address/_stcore/health"
 first="$(compose exec -T dashboard python docker/smoke.py)"
 
 compose down
-compose up --wait --wait-timeout 120
+compose up --no-build --wait --wait-timeout 120
 second="$(compose exec -T dashboard python docker/smoke.py)"
 if [ "$first" != "$second" ]; then
     printf 'Prediction changed after recreation.\nBefore: %s\nAfter: %s\n' "$first" "$second" >&2

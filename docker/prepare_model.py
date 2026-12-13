@@ -1,6 +1,7 @@
 """Create a verified MLflow run and select it for the Compose API."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,14 @@ STATE = Path("/state")
 
 
 def main() -> None:
+    image_revision = os.getenv("MACHINEGUARD_IMAGE_REVISION")
+    if image_revision:
+        checkout_revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=WORKSPACE, text=True
+        ).strip()
+        if checkout_revision != image_revision:
+            sys.exit(f"Image revision {image_revision} requires a matching Git checkout. Found {checkout_revision}.")
+
     with TemporaryDirectory() as temporary:
         dataset = WORKSPACE / DEFAULT_DATA_PATH
         if not dataset.is_file():
@@ -22,8 +31,8 @@ def main() -> None:
             restore_ai4i(dataset)
         result = subprocess.run(
             [sys.executable, "-m", "src.track_experiment", "--data", str(dataset),
-             "--store", str(STATE / "mlruns")],
-            cwd=WORKSPACE,
+             "--store", str(STATE / "mlruns"), "--repository", str(WORKSPACE)],
+            cwd=Path(__file__).resolve().parents[1],
             stdout=subprocess.PIPE,
             text=True,
             check=True,

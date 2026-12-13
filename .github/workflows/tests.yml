@@ -3,7 +3,7 @@ name: Python tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, phase-8b/ghcr]
 
 permissions:
   contents: read
@@ -32,6 +32,7 @@ jobs:
         run: python -m pytest -q
 
   compose-smoke:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -39,4 +40,75 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify Compose prediction and restart
+        run: bash docker/smoke.sh
+
+  publish-image:
+    if: github.event_name == 'push'
+    needs: pytest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build image and verify Compose
+        id: build
+        shell: bash
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          prefix=sha
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            prefix=candidate
+          fi
+          image="$repository:$prefix-$GITHUB_SHA"
+          docker build \
+            --build-arg "MACHINEGUARD_IMAGE_REVISION=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image" .
+          MACHINEGUARD_IMAGE="$image" bash docker/smoke.sh
+          printf 'repository=%s\ntag=%s\n' "$repository" "$image" >> "$GITHUB_OUTPUT"
+      - name: Publish the tested image to GHCR
+        id: publish
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_REPOSITORY: ${{ steps.build.outputs.repository }}
+          IMAGE_TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE_TAG"
+          digest="$(docker buildx imagetools inspect "$IMAGE_TAG" --format '{{json .Manifest}}' | jq -er '.digest')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'image=%s@%s\n' "$IMAGE_REPOSITORY" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Image tag: `%s`\n\nImage digest reference: `%s@%s`\n' "$IMAGE_TAG" "$IMAGE_REPOSITORY" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  verify-registry-image:
+    needs: publish-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      MACHINEGUARD_IMAGE: ${{ needs.publish-image.outputs.image }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Pull the published image by digest
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker pull "$MACHINEGUARD_IMAGE"
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MACHINEGUARD_IMAGE")"
+          [[ "$revision" == "$GITHUB_SHA" ]]
+      - name: Verify registry image prediction and restart
         run: bash docker/smoke.sh

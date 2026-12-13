@@ -101,9 +101,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Path to the original AI4I CSV")
     parser.add_argument("--store", type=Path, default=Path("mlruns"), help="Directory for local MLflow tracking")
+    parser.add_argument(
+        "--repository", type=Path, default=Path(__file__).resolve().parents[1],
+        help="Git checkout used for lineage and benchmark evidence",
+    )
     args = parser.parse_args()
 
-    repository = Path(__file__).resolve().parents[1]
+    repository = args.repository.resolve()
     pointer_path = repository / DVC_POINTER
     try:
         data, dataset_sha256 = load_dataset(args.data)

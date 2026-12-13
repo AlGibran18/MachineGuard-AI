@@ -85,6 +85,8 @@ docker compose up --wait
 
 Open the dashboard on port `8501`. The first setup writes the verified MLflow run to a named volume. Subsequent starts reuse that run. The CI smoke test recreates both containers and checks that the prediction and run ID match before and after recreation. [Compose setup and troubleshooting](docs/DOCKER_COMPOSE.md)
 
+CI also publishes a `linux/amd64` demo image to GitHub Container Registry. Each release identifies its source commit, and a fresh runner pulls the published digest and repeats the prediction and restart checks. Follow the registry guide to run that exact image in Codespaces. [Registry releases and usage](docs/GHCR.md)
+
 ## Repository structure
 
 The source modules are organized by responsibility.
@@ -109,6 +111,7 @@ MachineGuard-AI/
 │   ├── DASHBOARD.md               # Local and Codespaces dashboard setup
 │   ├── DOCKER_COMPOSE.md           # Container setup and integration checks
 │   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and model verification
+│   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
@@ -182,7 +185,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a local Compose stack with a CI smoke test. The roadmap covers registry integration and monitoring as later milestones. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI tests the stack before publication and after pulling the image by digest. The roadmap covers serving metrics and drift monitoring. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Dataset and license
 
