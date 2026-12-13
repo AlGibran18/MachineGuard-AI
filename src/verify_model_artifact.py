@@ -7,10 +7,8 @@ from pathlib import Path
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
-from src.data.ai4i import BENCHMARK_SHA256, DEFAULT_DATA_PATH
-from src.data.validation import load_dataset
-from src.features.preprocessing import split_dataset
-from src.models.artifacts import ARTIFACT_PATH, MANIFEST_TAG, verify_model_bundle
+from src.data.ai4i import DEFAULT_DATA_PATH
+from src.models.artifacts import load_run_validation
 from src.track_experiment import tracking_uri
 
 
@@ -22,21 +20,13 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        data, dataset_sha256 = load_dataset(args.data)
-        if dataset_sha256 != BENCHMARK_SHA256:
-            raise ValueError("The CSV SHA-256 differs from the original benchmark.")
         client = MlflowClient(tracking_uri=tracking_uri(args.store))
         run = client.get_run(args.run_id)
-        manifest_sha256 = run.data.tags.get(MANIFEST_TAG)
-        if not manifest_sha256 or run.data.params.get("dataset_sha256") != dataset_sha256:
-            raise ValueError("The run must reference a model manifest for this dataset version.")
-        bundle = Path(client.download_artifacts(args.run_id, ARTIFACT_PATH))
-        validation = split_dataset(data, random_state=int(run.data.params["split_seed"])).validation.X
-        result = verify_model_bundle(bundle, manifest_sha256, args.run_id, dataset_sha256, validation)
+        model, _ = load_run_validation(client, run, args.data)
     except (OSError, KeyError, ValueError, MlflowException) as error:
         parser.error(str(error))
 
-    print(json.dumps({"run_id": args.run_id, **result}, indent=2, allow_nan=False))
+    print(json.dumps({"run_id": args.run_id, **model.verification}, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":
