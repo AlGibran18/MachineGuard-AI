@@ -25,24 +25,25 @@ def prediction_samples(exposition: str) -> dict[tuple[str, str], float]:
 
 
 def wait_for_scrape(prometheus: httpx.Client, expected: dict[tuple[str, str], float]) -> None:
-    selectors = []
-    for name, status in expected:
+    targets = {("up", ""): 1, **expected}
+    selectors = {}
+    for name, status in targets:
         labels = 'job="machineguard-api"'
         if status:
             labels += f',route="/predict",status="{status}"'
-        selectors.append(f"{name}{{{labels}}}")
-    query = 'up{job="machineguard-api"} or ' + " or ".join(selectors)
+        selectors[(name, status)] = f"{name}{{{labels}}}"
+
+    observed = {}
     deadline = monotonic() + 30
     while monotonic() < deadline:
-        response = prometheus.get("/api/v1/query", params={"query": query}).raise_for_status().json()
-        values = {
-            (row["metric"]["__name__"], row["metric"].get("status", "")): float(row["value"][1])
-            for row in response["data"]["result"]
-        }
-        if values.get(("up", "")) == 1 and all(values.get(key, -1) >= value for key, value in expected.items()):
+        for key, selector in selectors.items():
+            response = prometheus.get("/api/v1/query", params={"query": selector}).raise_for_status().json()
+            series = response["data"]["result"]
+            observed[key] = float(series[0]["value"][1]) if len(series) == 1 else -1.0
+        if all(observed[key] >= value for key, value in targets.items()):
             return
         sleep(1)
-    raise RuntimeError(f"Prometheus did not scrape the expected prediction metrics: {expected}")
+    raise RuntimeError(f"Prometheus samples {observed} did not reach the expected values {targets}.")
 
 
 def main() -> None:
