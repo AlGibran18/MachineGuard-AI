@@ -23,6 +23,8 @@ See the [tree comparison](reports/TREE_MODEL_COMPARISON.md) and [XGBoost compari
 
 **Final test result.** With the threshold fixed on validation, XGBoost achieved **0.7510 Average Precision** and detected **37 of 51 recorded failures**, with **14 false alarms**. The [model card](reports/XGBOOST_MODEL_CARD.md) reports the full test results and their limits under the [evaluation protocol](docs/PREPROCESSING.md#evaluation-protocol).
 
+**Anomaly detection.** Isolation Forest flagged **22 of 1,500 validation observations** using a threshold based on training rows without recorded failures. Two of the 22 had recorded failures, and XGBoost also flagged both. The [Isolation Forest report](reports/ISOLATION_FOREST_VALIDATION.md) describes the threshold, alert overlap, and interpretation.
+
 ## Getting started
 
 Use Python 3.12 and restore the original CSV with `python -m src.data.restore_ai4i`. The command checks the benchmark SHA-256 and writes the CSV to `data/raw/ai4i2020.csv`. The dev container installs the locked benchmark dependencies. In a local Python 3.12 environment, run these commands from the repository root.
@@ -46,6 +48,7 @@ python -m src.compare_boosting
 | Reproduce final scoring | `python -m src.evaluate_final` | [Fixed-threshold test results and model card](reports/XGBOOST_MODEL_CARD.md) |
 | Record the fixed benchmark in MLflow | `python -m src.track_experiment` | [SQLite run, metrics, and verified model artifact](docs/EXPERIMENT_TRACKING.md) |
 | Verify a saved MLflow run | `python -m src.verify_model_artifact --run-id RUN_ID` | [Validation score and alert parity](docs/EXPERIMENT_TRACKING.md#verify-a-saved-model) |
+| Compare anomaly and failure alerts | `python -m src.evaluate_anomalies` | [Isolation Forest threshold and validation alert overlap](reports/ISOLATION_FOREST_VALIDATION.md) |
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
@@ -82,6 +85,7 @@ MachineGuard-AI/
 │   ├── 01_data_understanding.ipynb
 │   └── 02_exploratory_analysis.ipynb
 ├── reports/
+│   ├── ISOLATION_FOREST_VALIDATION.md
 │   ├── LOGISTIC_REGRESSION_BASELINE.md
 │   ├── LOGISTIC_REGRESSION_THRESHOLDS.md
 │   ├── LOGISTIC_REGRESSION_CLASS_WEIGHTS.md
@@ -90,6 +94,8 @@ MachineGuard-AI/
 │   ├── XGBOOST_MODEL_CARD.md
 │   └── logistic_thresholds.png
 ├── src/
+│   ├── anomaly/
+│   │   └── isolation_forest.py    # Detector and training reference threshold
 │   ├── data/
 │   │   ├── ai4i.py                # Benchmark source, path, and SHA-256
 │   │   ├── restore_ai4i.py        # Verified UCI archive restoration
@@ -107,6 +113,7 @@ MachineGuard-AI/
 │   ├── compare_boosting.py        # CLI for the boosting comparison
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
 │   ├── compare_tree_models.py     # CLI for the tree comparison
+│   ├── evaluate_anomalies.py      # CLI for validation alert overlap
 │   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
 │   ├── track_experiment.py        # CLI for local MLflow tracking and model export
 │   ├── train_baseline.py          # CLI for training the baseline
@@ -126,7 +133,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-Final test scoring, the model card, DVC dataset versioning, local MLflow tracking, and model artifact verification are complete. The next milestones cover Isolation Forest and SHAP. Later milestones cover FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
+Final test scoring, the model card, DVC dataset versioning, local MLflow tracking, model artifact verification, and the Isolation Forest experiment are complete. The next milestone covers SHAP explanations for XGBoost. Later milestones cover FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
 
 ## Dataset and license
 

@@ -19,6 +19,10 @@ flowchart LR
     Tracking --> Artifact
     Artifact --> Verify["Reload in a separate process and check validation parity"]
     Validation --> Verify
+    Split --> Reference["Training rows without recorded failures"]
+    Reference --> Detector["Fit Isolation Forest and set reference threshold"]
+    Detector --> Overlap["Compare alerts on the validation split"]
+    Validation --> Overlap
 ```
 
 | Layer | Responsibility | Implementation |
@@ -31,6 +35,7 @@ flowchart LR
 | Evidence | Document benchmark results, experiment commands, and evaluation limits. | [Reports](../reports) · [Evaluation protocol](PREPROCESSING.md#evaluation-protocol) |
 | Experiment tracking | Record data and code lineage, fixed parameters, validation and test metrics, and evidence in a local SQLite store. | [MLflow tracking](EXPERIMENT_TRACKING.md) |
 | Model artifact | Keep fitted preprocessing and XGBoost together in an MLflow run. Verify the manifest and reproduce scores and alert decisions on the validation split after reloading. | [Model verification](EXPERIMENT_TRACKING.md#verify-a-saved-model) |
+| Anomaly detection | Fit Isolation Forest and its threshold using training rows without recorded failures. Compare its validation alerts with fixed XGBoost alerts. | [Detector](../src/anomaly/isolation_forest.py) · [Validation report](../reports/ISOLATION_FOREST_VALIDATION.md) |
 
 The data loader and feature pipeline share the same feature names and units. `UDI`, `Product ID`, and failure-mode flags stay outside classifier inputs. Existing CLI modules call the reusable components directly.
 
