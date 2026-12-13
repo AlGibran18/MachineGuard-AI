@@ -14,3 +14,6 @@ ucimlrepo
 jupyterlab
 ipykernel
 pytest
+
+# API metrics
+prometheus-client==0.26.0

@@ -12,6 +12,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 from mlflow import MlflowClient
+from prometheus_client.parser import text_string_to_metric_families
 
 from src.api.app import create_app
 from src.api.schemas import PredictionRequest
@@ -138,6 +139,38 @@ def test_invalid_payloads_receive_422(configured_model):
             assert response.json()["detail"]
         response = client.post("/predict", content="{", headers={"Content-Type": "application/json"})
         assert response.status_code == 422
+
+
+def test_metrics_distinguish_predictions_rejections_and_server_errors(configured_model, monkeypatch):
+    app = create_app()
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.get("/health").status_code == 200
+        assert client.post("/predict", json=EXAMPLE).json()["alert"] is True
+        assert client.post("/predict", json={**EXAMPLE, "machine_type": "invalid-demo-value"}).status_code == 422
+
+        def fail_prediction(_features):
+            raise RuntimeError("Synthetic inference failure")
+
+        monkeypatch.setattr(app.state.artifact.pipeline, "predict_proba", fail_prediction)
+        assert client.post("/predict", json=EXAMPLE).status_code == 500
+        assert client.get("/unexpected-demo-path").status_code == 404
+        response = client.get("/metrics")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/plain")
+        assert "invalid-demo-value" not in response.text and "unexpected-demo-path" not in response.text
+        assert client.get("/metrics").text == response.text
+
+    samples = {
+        (sample.name, sample.labels.get("route"), sample.labels.get("status")): sample.value
+        for family in text_string_to_metric_families(response.text)
+        for sample in family.samples
+    }
+    assert samples[("machineguard_http_requests_total", "/health", "200")] == 1
+    assert samples[("machineguard_prediction_alerts_total", None, None)] == 1
+    for status in ("200", "422", "500"):
+        assert samples[("machineguard_http_requests_total", "/predict", status)] == 1
+        assert samples[("machineguard_http_request_duration_seconds_count", "/predict", status)] == 1
+        assert samples[("machineguard_http_request_duration_seconds_sum", "/predict", status)] > 0
 
 
 @pytest.mark.parametrize("missing", [True, False])

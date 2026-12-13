@@ -214,7 +214,9 @@ platformdirs==4.14.10
 pluggy==1.7.0
     # via pytest
 prometheus-client==0.26.0
-    # via jupyter-server
+    # via
+    #   -r requirements.in
+    #   jupyter-server
 prompt-toolkit==3.0.53
     # via ipython
 psutil==7.2.2 ; sys_platform != 'android' and sys_platform != 'cygwin' and sys_platform != 'emscripten'

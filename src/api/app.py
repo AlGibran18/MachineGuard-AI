@@ -4,13 +4,16 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import perf_counter
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from src.api.metrics import ApiMetrics
 from src.api.schemas import HealthResponse, PredictionRequest, PredictionResponse
 from src.models.artifacts import ModelArtifact, load_serving_artifact
 from src.track_experiment import tracking_uri
@@ -40,6 +43,26 @@ def create_app() -> FastAPI:
             del app.state.model_run_id
 
     app = FastAPI(title="MachineGuard AI", lifespan=lifespan)
+    metrics = ApiMetrics()
+
+    @app.middleware("http")
+    async def observe_requests(request: Request, call_next) -> Response:
+        route = request.url.path
+        if route not in ("/health", "/predict"):
+            return await call_next(request)
+
+        started = perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            metrics.observe(route, 500, perf_counter() - started)
+            raise
+        metrics.observe(route, response.status_code, perf_counter() - started)
+        return response
+
+    @app.get("/metrics", include_in_schema=False)
+    def scrape_metrics() -> Response:
+        return Response(generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, error: RequestValidationError) -> JSONResponse:
@@ -55,12 +78,15 @@ def create_app() -> FastAPI:
     def predict(payload: PredictionRequest, request: Request) -> PredictionResponse:
         artifact: ModelArtifact = request.app.state.artifact
         probability = float(artifact.pipeline.predict_proba(payload.to_model_input())[0, 1])
-        return PredictionResponse(
+        prediction = PredictionResponse(
             failure_probability=probability,
             alert=probability >= artifact.threshold,
             decision_threshold=artifact.threshold,
             model_run_id=request.app.state.model_run_id,
         )
+        if prediction.alert:
+            metrics.alerts.inc()
+        return prediction
 
     return app
 

@@ -4,7 +4,7 @@
 
 MachineGuard AI estimates whether an operating-condition observation is associated with a recorded machine failure. Version 1 uses the synthetic **AI4I 2020 Predictive Maintenance Dataset**. The benchmark supports comparison on this dataset. Field reliability and Remaining Useful Life prediction require separate data and evaluation.
 
-[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Dashboard](#dashboard) · [Docker Compose](#docker-compose) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Dashboard](#dashboard) · [Docker Compose](#docker-compose) · [Monitoring](#monitoring) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Current milestone
 
@@ -87,6 +87,10 @@ Open the dashboard on port `8501`. The first setup writes the verified MLflow ru
 
 CI also publishes a `linux/amd64` demo image to GitHub Container Registry. Each release identifies its source commit, and a fresh runner pulls the published digest and repeats the prediction and restart checks. Follow the registry guide to run that exact image in Codespaces. [Registry releases and usage](docs/GHCR.md)
 
+## Monitoring
+
+Start the optional `monitoring` profile to collect FastAPI request counts, response durations, and prediction alerts. Use the demo script to send two valid observations and one invalid payload, then verify the counters in Prometheus. [Monitoring setup and PromQL queries](docs/MONITORING.md)
+
 ## Repository structure
 
 The source modules are organized by responsibility.
@@ -114,12 +118,15 @@ MachineGuard-AI/
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
+│   ├── MONITORING.md              # Prometheus setup, queries, and demo traffic
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   └── PROJECT_CHARTER.md         # Scope, goals, and risks
 ├── docker/
+│   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
 │   ├── smoke.py                  # Compare dashboard output with the live API
 │   └── smoke.sh                  # Verify startup and volume persistence
+├── monitoring/prometheus.yml      # Internal FastAPI scrape target
 ├── notebooks/
 │   ├── 01_data_understanding.ipynb
 │   └── 02_exploratory_analysis.ipynb
@@ -140,6 +147,7 @@ MachineGuard-AI/
 │   │   └── isolation_forest.py    # Detector and training reference threshold
 │   ├── api/
 │   │   ├── app.py                 # FastAPI model startup and prediction endpoints
+│   │   ├── metrics.py             # Request, latency, and alert metrics
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/
 │   │   ├── app.py                 # Prediction form, readiness, and result
@@ -185,7 +193,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI tests the stack before publication and after pulling the image by digest. The roadmap covers serving metrics and drift monitoring. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI verifies API metrics with demo traffic. The next monitoring milestone covers feature and score drift. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Dataset and license
 
