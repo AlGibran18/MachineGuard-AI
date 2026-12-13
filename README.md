@@ -10,7 +10,7 @@ MachineGuard AI estimates whether an operating-condition observation is associat
 
 The benchmark pipeline validates the original CSV and records its SHA-256, creates a deterministic 70/15/15 stratified split, and fits preprocessing inside each training fold. The experiment commands compare Logistic Regression, Decision Tree, Random Forest, and XGBoost. Pull requests run the Python tests in GitHub Actions.
 
-XGBoost is the candidate for final scoring. The table shows results on the validation split with a budget of at most 20 false alarms. The test split is reserved for final scoring under the [evaluation protocol](docs/PREPROCESSING.md#evaluation-protocol).
+XGBoost was selected for final scoring. The table shows results on the validation split with a budget of at most 20 false alarms.
 
 | Model | Mean training CV AP | Validation AP | Detected failures (of 51) | False alarms |
 | --- | ---: | ---: | ---: | ---: |
@@ -20,6 +20,8 @@ XGBoost is the candidate for final scoring. The table shows results on the valid
 | XGBoost | **0.7450** | **0.7602** | **38** | **14** |
 
 See the [tree comparison](reports/TREE_MODEL_COMPARISON.md) and [XGBoost comparison](reports/XGBOOST_COMPARISON.md) for configurations, evaluation caveats, and reproduction commands.
+
+**Final test result.** With the threshold fixed on validation, XGBoost achieved **0.7510 Average Precision** and detected **37 of 51 recorded failures**, with **14 false alarms**. The [model card](reports/XGBOOST_MODEL_CARD.md) reports the full test results and their limits under the [evaluation protocol](docs/PREPROCESSING.md#evaluation-protocol).
 
 ## Getting started
 
@@ -40,6 +42,7 @@ python -m src.compare_boosting
 | Compare class weights | `python -m src.compare_class_weights` | [Unweighted and balanced results](reports/LOGISTIC_REGRESSION_CLASS_WEIGHTS.md) |
 | Compare tree models | `python -m src.compare_tree_models` | [Decision Tree and Random Forest results](reports/TREE_MODEL_COMPARISON.md) |
 | Compare boosting | `python -m src.compare_boosting` | [XGBoost and Random Forest results](reports/XGBOOST_COMPARISON.md) |
+| Reproduce final scoring | `python -m src.evaluate_final` | [Fixed-threshold test results and model card](reports/XGBOOST_MODEL_CARD.md) |
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
@@ -70,6 +73,7 @@ MachineGuard-AI/
 │   ├── LOGISTIC_REGRESSION_CLASS_WEIGHTS.md
 │   ├── TREE_MODEL_COMPARISON.md
 │   ├── XGBOOST_COMPARISON.md
+│   ├── XGBOOST_MODEL_CARD.md
 │   └── logistic_thresholds.png
 ├── src/
 │   ├── data/validation.py         # AI4I schema, integrity checks, and SHA-256
@@ -85,6 +89,7 @@ MachineGuard-AI/
 │   ├── compare_boosting.py        # CLI for the boosting comparison
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
 │   ├── compare_tree_models.py     # CLI for the tree comparison
+│   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
 │   └── train_baseline.py          # CLI for training the baseline
 ├── tests/                         # Data, preprocessing, and evaluation tests
 ├── requirements.in                # Direct dependencies
@@ -97,7 +102,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The next milestone scores the selected XGBoost configuration and validation threshold on the final test partition and documents the result in a model card. The later milestones cover DVC data lineage, MLflow tracking and registry, Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
+Final test scoring and the model card are complete. The next milestone records dataset and model lineage with DVC and MLflow and verifies a versioned model artifact. Later milestones cover Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
 
 ## Dataset and license
 
