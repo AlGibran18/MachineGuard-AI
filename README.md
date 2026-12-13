@@ -44,7 +44,8 @@ python -m src.compare_boosting
 | Compare tree models | `python -m src.compare_tree_models` | [Decision Tree and Random Forest results](reports/TREE_MODEL_COMPARISON.md) |
 | Compare boosting | `python -m src.compare_boosting` | [XGBoost and Random Forest results](reports/XGBOOST_COMPARISON.md) |
 | Reproduce final scoring | `python -m src.evaluate_final` | [Fixed-threshold test results and model card](reports/XGBOOST_MODEL_CARD.md) |
-| Record the fixed benchmark in MLflow | `python -m src.track_experiment` | [SQLite run, metrics, and evidence](docs/EXPERIMENT_TRACKING.md) |
+| Record the fixed benchmark in MLflow | `python -m src.track_experiment` | [SQLite run, metrics, and verified model artifact](docs/EXPERIMENT_TRACKING.md) |
+| Verify a saved MLflow run | `python -m src.verify_model_artifact --run-id RUN_ID` | [Validation score and alert parity](docs/EXPERIMENT_TRACKING.md#verify-a-saved-model) |
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
@@ -54,7 +55,7 @@ The original CSV is tracked by [a DVC pointer](data/raw/ai4i2020.csv.dvc). A fre
 
 ## Experiment tracking
 
-The optional MLflow environment records the fixed XGBoost run in a local SQLite database. Each run includes the DVC version, CSV hash, Git revision, model parameters, validation and test metrics, and the model card. Follow the [tracking guide](docs/EXPERIMENT_TRACKING.md) to install the locked dependencies and reopen a run in the UI.
+The optional MLflow environment records the fixed XGBoost run in local SQLite. It keeps the fitted preprocessing and classifier together in a Skops artifact, alongside the DVC version, Git revision, model card, and frozen alert threshold. A separate Python process reloads the artifact and verifies scores and alert decisions on all 1,500 validation rows. Follow the [tracking guide](docs/EXPERIMENT_TRACKING.md) to install the locked dependencies and verify a saved run.
 
 ## Repository structure
 
@@ -73,7 +74,7 @@ MachineGuard-AI/
 ├── docs/
 │   ├── ARCHITECTURE.md            # Implemented pipeline and target runtime
 │   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
-│   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and run inspection
+│   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and model verification
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   └── PROJECT_CHARTER.md         # Scope, goals, and risks
@@ -97,6 +98,7 @@ MachineGuard-AI/
 │   │   ├── schema.py              # Shared feature and target names
 │   │   └── preprocessing.py      # Splits and fitted transformations
 │   ├── models/
+│   │   ├── artifacts.py           # MLflow model bundle and parity checks
 │   │   ├── boosting.py            # Fixed CPU XGBoost pipeline
 │   │   ├── evaluation.py          # Cross-validation, thresholds, and metrics
 │   │   ├── forest.py              # Random Forest reference pipeline
@@ -106,8 +108,9 @@ MachineGuard-AI/
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
 │   ├── compare_tree_models.py     # CLI for the tree comparison
 │   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
-│   ├── track_experiment.py        # CLI for local SQLite experiment tracking
-│   └── train_baseline.py          # CLI for training the baseline
+│   ├── track_experiment.py        # CLI for local MLflow tracking and model export
+│   ├── train_baseline.py          # CLI for training the baseline
+│   └── verify_model_artifact.py   # CLI for reloading a model and checking predictions
 ├── tests/                         # Data, preprocessing, and evaluation tests
 ├── requirements.in                # Direct dependencies
 ├── requirements.txt               # Resolved dependency lock
@@ -123,7 +126,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-Final test scoring, the model card, DVC dataset versioning, and local MLflow tracking are complete. The next milestone packages and verifies a versioned model artifact. Later milestones cover Isolation Forest, SHAP, FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
+Final test scoring, the model card, DVC dataset versioning, local MLflow tracking, and model artifact verification are complete. The next milestones cover Isolation Forest and SHAP. Later milestones cover FastAPI, Streamlit, Docker Compose, and serving and drift monitoring. The [MLOps roadmap](docs/MLOPS_ROADMAP.md) defines the deliverable and acceptance checks for each stage.
 
 ## Dataset and license
 

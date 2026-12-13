@@ -3,9 +3,11 @@
 import argparse
 import json
 import subprocess
+import sys
 from importlib.metadata import version
 from pathlib import Path
 from platform import python_version
+from tempfile import TemporaryDirectory
 from time import time_ns
 
 import yaml
@@ -18,6 +20,7 @@ from src.data.ai4i import BENCHMARK_DVC_MD5, BENCHMARK_SHA256, DEFAULT_DATA_PATH
 from src.data.validation import load_dataset
 from src.evaluate_final import FINAL_THRESHOLD
 from src.features.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
+from src.models.artifacts import ARTIFACT_PATH, MANIFEST_TAG, ModelSnapshot, save_model_bundle
 from src.models.boosting import build_xgboost
 from src.models.evaluation import evaluate_predictions
 
@@ -37,6 +40,8 @@ def record_run(
     metrics: dict[str, float | int],
     tags: dict[str, str],
     evidence: tuple[Path, ...],
+    *,
+    snapshot: ModelSnapshot | None = None,
 ) -> str:
     """Write a run and its evidence to the chosen local store."""
     store = store.resolve()
@@ -61,6 +66,24 @@ def record_run(
         )
         for path in evidence:
             client.log_artifact(run_id, str(path), artifact_path="evidence")
+        if snapshot is not None:
+            with TemporaryDirectory(dir=store, prefix="model-") as tmp:
+                bundle = Path(tmp) / "pipeline"
+                digest = save_model_bundle(bundle, snapshot, run_id, params, tags)
+                client.log_artifacts(run_id, str(bundle), artifact_path=ARTIFACT_PATH)
+                client.set_tag(run_id, MANIFEST_TAG, digest)
+
+            verification = subprocess.run(
+                [sys.executable, "-m", "src.verify_model_artifact", "--run-id", run_id,
+                 "--store", str(store), "--data", str(snapshot.dataset_path.resolve())],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True,
+                text=True,
+            )
+            if verification.returncode:
+                raise ValueError(f"Model verification failed. {verification.stderr.strip()}")
+            client.log_dict(run_id, json.loads(verification.stdout), "evidence/model_verification.json")
+            client.set_tag(run_id, "model.verification", "passed")
     except Exception:
         client.set_terminated(run_id, status="FAILED")
         raise
@@ -122,17 +145,25 @@ def main() -> None:
         "scikit_learn_version": version("scikit-learn"),
         "xgboost_version": xgboost_version,
     })
+    validation_probabilities = model.predict_proba(splits.validation.X)
+    test_probabilities = model.predict_proba(splits.test.X)
     metrics = {}
-    for name, partition in (("validation", splits.validation), ("test", splits.test)):
-        scores = model.predict_proba(partition.X)[:, 1]
+    for name, partition, probabilities in (
+        ("validation", splits.validation, validation_probabilities),
+        ("test", splits.test, test_probabilities),
+    ):
+        scores = probabilities[:, 1]
         results = evaluate_predictions(partition.y, scores, threshold=FINAL_THRESHOLD)
         metrics.update({f"{name}_{key}": value for key, value in results.items()})
         metrics[f"{name}_observations"] = len(partition.y)
         metrics[f"{name}_failures"] = int(partition.y.sum())
 
     try:
-        run_id = record_run(args.store, params, metrics, tags, (pointer_path, repository / MODEL_CARD))
-    except (OSError, MlflowException) as error:
+        run_id = record_run(
+            args.store, params, metrics, tags, (pointer_path, repository / MODEL_CARD),
+            snapshot=ModelSnapshot(model, splits.validation.X, validation_probabilities, args.data),
+        )
+    except (OSError, ValueError, MlflowException) as error:
         parser.error(str(error))
     print(json.dumps({"run_id": run_id, "tracking_uri": tracking_uri(args.store)}, indent=2))
 
