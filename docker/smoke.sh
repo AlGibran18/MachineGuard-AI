@@ -5,6 +5,7 @@ project="machineguard-smoke-$$-$RANDOM"
 export MACHINEGUARD_DASHBOARD_PORT=0
 export MACHINEGUARD_PROMETHEUS_PORT=0
 export MACHINEGUARD_GRAFANA_PORT=0
+export MACHINEGUARD_ALERTMANAGER_PORT=0
 
 compose() {
     docker compose --project-name "$project" --profile monitoring "$@"
@@ -37,6 +38,8 @@ if [[ "$monitoring" != *'"grafana_dashboard": "passed"'* ]]; then
 fi
 grafana_address="$(compose port grafana 3000)"
 curl --fail --silent --show-error --max-time 10 "http://$grafana_address/d/machineguard-api/machineguard-api" >/dev/null
+alertmanager_address="$(compose port alertmanager 9093)"
+curl --fail --silent --show-error --max-time 10 "http://$alertmanager_address/-/ready" >/dev/null
 
 compose down
 compose up --no-build --wait --wait-timeout 120
@@ -48,6 +51,7 @@ fi
 printf 'Prediction and model run preserved after container recreation.\n%s\n' "$second"
 
 compose exec -T prometheus /bin/promtool check config /etc/prometheus/prometheus.yml
+compose exec -T alertmanager /bin/amtool check-config /etc/alertmanager/alertmanager.yml
 compose run --rm --no-deps -T --entrypoint /bin/promtool \
     --volume "$PWD/monitoring/tests:/etc/prometheus/tests:ro" prometheus \
     test rules /etc/prometheus/tests/api_alerts.test.yml
@@ -56,9 +60,17 @@ wait_for_alert() {
     compose exec -T dashboard python - "$1" < docker/check_operational_alert.py
 }
 
+wait_for_notification() {
+    compose exec -T dashboard python - "$@" < docker/check_alert_delivery.py
+}
+
 wait_for_alert inactive
 compose stop --timeout 5 api
 wait_for_alert pending
 wait_for_alert firing
+firing="$(wait_for_notification firing)"
+printf 'Alertmanager webhook received firing: %s\n' "$firing"
 compose up --no-build --wait --wait-timeout 120 api
 wait_for_alert inactive
+resolved="$(wait_for_notification resolved "$firing")"
+printf 'Alertmanager webhook received resolved: %s\n' "$resolved"
