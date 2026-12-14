@@ -19,7 +19,7 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Compose runtime — implemented | [Docker Compose](DOCKER_COMPOSE.md) with model preparation, a persistent volume, and a CI smoke test | Start from a fresh checkout and compare dashboard output with the API. Recreate both containers and verify the score, decision, threshold, and run ID. |
 | Registry integration — implemented | [GitHub Container Registry releases](GHCR.md) tagged by source commit and recorded by digest | Pull the exact published image on a fresh runner and verify predictions and volume persistence after recreating the services. |
 | API monitoring — implemented | [Prometheus metrics and reproducible demo traffic](MONITORING.md) | Verify request counts, response duration, rejections, and prediction alerts against live API traffic. |
-| Drift monitoring — planned | Feature and score distribution reports | Seed a distribution shift and reproduce the drift report. Label simulated inputs and outcomes. |
+| Batch drift monitoring — implemented | [Feature and score distribution report](../reports/DRIFT_MONITORING.md) using a verified XGBoost artifact | Reproduce a fixed torque offset on the original validation rows and confirm that the other five input distributions stay identical in the paired comparison. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 
@@ -32,7 +32,7 @@ MachineGuard-AI/
 ├── .dvc/                       # Data versioning configuration
 ├── configs/                    # Experiment and evaluation settings
 ├── docker/                     # Runtime build and smoke-check tooling
-├── monitoring/                 # Dashboard and drift report configuration
+├── monitoring/                 # Prometheus configuration and planned dashboards
 ├── src/
 │   ├── data/                    # Acquisition, validation, and lineage
 │   ├── features/                # Shared training and serving input schema
@@ -40,7 +40,7 @@ MachineGuard-AI/
 │   ├── anomaly/                 # Separate anomaly detector
 │   ├── api/                     # Prediction request and response contracts
 │   ├── dashboard/              # Streamlit portfolio demo
-│   └── observability/          # Serving instrumentation and demo traffic
+│   └── monitoring/             # Batch drift metrics and simulation
 ├── tests/                       # Unit, contract, and runtime smoke tests
 └── compose.yaml                 # Local serving stack and future monitoring services
 ```
