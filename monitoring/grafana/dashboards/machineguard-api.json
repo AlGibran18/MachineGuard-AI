@@ -1,0 +1,133 @@
+{
+  "uid": "machineguard-api",
+  "title": "MachineGuard API",
+  "description": "Operational metrics for the MachineGuard prediction service.",
+  "schemaVersion": 41,
+  "editable": false,
+  "refresh": "10s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "API scrape status",
+      "description": "Whether Prometheus can scrape the MachineGuard API.",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "up{job=\"machineguard-api\"}", "instant": true, "range": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "Unreachable", "color": "red" },
+                "1": { "text": "Reachable", "color": "green" }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }]
+          }
+        }
+      },
+      "options": { "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 2,
+      "title": "Rejected predictions",
+      "description": "HTTP 422 responses on /predict since the API process started.",
+      "type": "stat",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(machineguard_http_requests_total{job=\"machineguard-api\",route=\"/predict\",status=\"422\"}) or vector(0)",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 } },
+      "options": { "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 3,
+      "title": "Server errors",
+      "description": "HTTP 5xx responses on the instrumented API routes since the API process started.",
+      "type": "stat",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(machineguard_http_requests_total{job=\"machineguard-api\",status=~\"5..\"}) or vector(0)",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 } },
+      "options": { "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 4,
+      "title": "Model failure alerts",
+      "description": "Predictions that met the model's alert threshold since the API process started.",
+      "type": "stat",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(machineguard_prediction_alerts_total{job=\"machineguard-api\"})",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 } },
+      "options": { "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 5,
+      "title": "Prediction requests by HTTP status",
+      "description": "Cumulative requests to /predict. Each counter resets when the API restarts.",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (machineguard_http_requests_total{job=\"machineguard-api\",route=\"/predict\"})",
+          "instant": false,
+          "range": true,
+          "legendFormat": "HTTP {{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "decimals": 0, "custom": { "lineInterpolation": "stepAfter" } }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Prediction latency p95",
+      "description": "Estimated 95th percentile time to response headers for successful predictions over five minutes.",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(machineguard_http_request_duration_seconds_bucket{job=\"machineguard-api\",route=\"/predict\",status=\"200\"}[5m])))",
+          "instant": false,
+          "range": true,
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0 } }
+    }
+  ]
+}
