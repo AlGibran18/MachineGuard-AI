@@ -144,6 +144,10 @@ def test_invalid_payloads_receive_422(configured_model):
 def test_metrics_distinguish_predictions_rejections_and_server_errors(configured_model, monkeypatch):
     app = create_app()
     with TestClient(app, raise_server_exceptions=False) as client:
+        startup_metrics = client.get("/metrics").text
+        for status in ("200", "422", "500"):
+            assert f'machineguard_http_requests_total{{route="/predict",status="{status}"}} 0.0' in startup_metrics
+
         assert client.get("/health").status_code == 200
         assert client.post("/predict", json=EXAMPLE).json()["alert"] is True
         assert client.post("/predict", json={**EXAMPLE, "machine_type": "invalid-demo-value"}).status_code == 422

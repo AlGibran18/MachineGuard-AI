@@ -28,6 +28,19 @@ Request and duration labels contain a fixed route (`/health` or `/predict`) and 
 
 The duration histogram measures time up to response headers. Rate and increase queries need multiple scrapes in the selected time window. [Prometheus query functions](https://prometheus.io/docs/prometheus/latest/querying/functions/)
 
+## Operational alerts
+
+Open the **Alerts** tab in [Prometheus on port 9090](http://127.0.0.1:9090/alerts). In Codespaces, forward port **9090** with **Private** visibility, open the forwarded URL, and select **Alerts**. Prometheus evaluates these demo rules every five seconds.
+
+| Alert | Trigger | First checks |
+| --- | --- | --- |
+| `MachineGuardApiUnreachable` | Prometheus fails to scrape the API for 30 seconds | Check the API container with `docker compose --profile monitoring ps api` and inspect its logs with `docker compose --profile monitoring logs --tail=50 api`. In Prometheus, check the **Targets** page for the latest scrape error. |
+| `MachineGuardPredictionServerErrors` | For one minute, at least 10% of `/predict` responses in the rolling five-minute window are HTTP `5xx`, with an estimated minimum of 20 requests in that window | Review API logs and the `/predict` counts grouped by HTTP status. Check whether the errors started after a deployment or model change. |
+
+An alert is **pending** while its condition is true and the configured wait is still running. It is **firing** once that wait is met, and returns to **inactive** after the condition clears. HTTP `422` responses contribute to total request volume and count as zero server errors. Model failure alerts use a separate counter. [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/)
+
+Run `bash docker/smoke.sh` from the repository root to reproduce the CI check. It runs the rule fixtures with `promtool`, uses an isolated Compose project to stop and restart the test API, and checks the availability alert in each state. The fixtures also cover server error spikes, recovery, low traffic, and rejected readings. [Prometheus rule testing](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
+
 ## Replay demo traffic
 
 Run the check while the demo is idle so the measured count changes correspond to its three requests.

@@ -1,0 +1,28 @@
+groups:
+  - name: machineguard-api
+    interval: 5s
+    rules:
+      - alert: MachineGuardApiUnreachable
+        expr: up{job="machineguard-api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: MachineGuard API scrape is unreachable
+          description: Prometheus could not scrape the MachineGuard API for at least 30 seconds.
+
+      - alert: MachineGuardPredictionServerErrors
+        expr: |
+          (
+            sum(increase(machineguard_http_requests_total{job="machineguard-api",route="/predict",status=~"5.."}[5m]))
+            /
+            sum(increase(machineguard_http_requests_total{job="machineguard-api",route="/predict"}[5m]))
+          ) >= 0.10
+          and
+          sum(increase(machineguard_http_requests_total{job="machineguard-api",route="/predict"}[5m])) >= 20
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Elevated MachineGuard prediction server errors
+          description: At least 10% of prediction responses were HTTP 5xx in the last five minutes, with at least 20 requests.

@@ -1,0 +1,84 @@
+rule_files:
+  - ../rules/api_alerts.yml
+
+evaluation_interval: 5s
+
+tests:
+  - name: API outage fires after 30 seconds and clears when the target recovers
+    interval: 5s
+    input_series:
+      - series: 'up{job="machineguard-api",instance="api:8000"}'
+        values: '1 0x8 1x4'
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: MachineGuardApiUnreachable
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: MachineGuardApiUnreachable
+        exp_alerts: []
+      - eval_time: 35s
+        alertname: MachineGuardApiUnreachable
+        exp_alerts:
+          - exp_labels:
+              job: machineguard-api
+              instance: api:8000
+              severity: critical
+            exp_annotations:
+              summary: MachineGuard API scrape is unreachable
+              description: Prometheus could not scrape the MachineGuard API for at least 30 seconds.
+      - eval_time: 50s
+        alertname: MachineGuardApiUnreachable
+        exp_alerts: []
+
+  - name: Sustained prediction server errors fire and clear as the five-minute window rolls forward
+    interval: 30s
+    input_series:
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/predict",status="200"}'
+        values: '0+8x24'
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/predict",status="500"}'
+        values: '0+2x12 24x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: MachineGuardPredictionServerErrors
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: MachineGuardPredictionServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Elevated MachineGuard prediction server errors
+              description: At least 10% of prediction responses were HTTP 5xx in the last five minutes, with at least 20 requests.
+      - eval_time: 12m
+        alertname: MachineGuardPredictionServerErrors
+        exp_alerts: []
+
+  - name: A high error share at low prediction volume does not fire
+    interval: 30s
+    input_series:
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/predict",status="200"}'
+        values: '0 1 1x12'
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/predict",status="500"}'
+        values: '0 1 2 3 3x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MachineGuardPredictionServerErrors
+        exp_alerts: []
+
+  - name: A low prediction error share stays inactive alongside rejections, model alerts, and health errors
+    interval: 30s
+    input_series:
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/predict",status="200"}'
+        values: '0+10x12'
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/predict",status="422"}'
+        values: '0+12x12'
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/predict",status="500"}'
+        values: '0+1x12'
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/health",status="500"}'
+        values: '0+20x12'
+      - series: 'machineguard_prediction_alerts_total{job="machineguard-api"}'
+        values: '0+8x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MachineGuardPredictionServerErrors
+        exp_alerts: []

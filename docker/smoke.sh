@@ -38,3 +38,19 @@ if [ "$first" != "$second" ]; then
     exit 1
 fi
 printf 'Prediction and model run preserved after container recreation.\n%s\n' "$second"
+
+compose exec -T prometheus /bin/promtool check config /etc/prometheus/prometheus.yml
+compose run --rm --no-deps -T --entrypoint /bin/promtool \
+    --volume "$PWD/monitoring/tests:/etc/prometheus/tests:ro" prometheus \
+    test rules /etc/prometheus/tests/api_alerts.test.yml
+
+wait_for_alert() {
+    compose exec -T dashboard python - "$1" < docker/check_operational_alert.py
+}
+
+wait_for_alert inactive
+compose stop --timeout 5 api
+wait_for_alert pending
+wait_for_alert firing
+compose up --no-build --wait --wait-timeout 120 api
+wait_for_alert inactive
