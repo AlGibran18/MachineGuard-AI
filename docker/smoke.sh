@@ -2,6 +2,7 @@
 set -euo pipefail
 
 project="machineguard-smoke-$$-$RANDOM"
+mismatch_checkout=""
 export MACHINEGUARD_DASHBOARD_PORT=0
 export MACHINEGUARD_PROMETHEUS_PORT=0
 export MACHINEGUARD_GRAFANA_PORT=0
@@ -17,19 +18,59 @@ cleanup() {
         compose logs >&2 || true
     fi
     compose down --volumes || true
+    if [[ -n "$mismatch_checkout" ]]; then
+        rm -rf -- "$mismatch_checkout"
+    fi
 }
 trap cleanup EXIT
 
-if [ -n "${MACHINEGUARD_IMAGE:-}" ]; then
-    docker image inspect "$MACHINEGUARD_IMAGE" >/dev/null
+start_published_demo() {
+    COMPOSE_PROJECT_NAME="$project" bash docker/run_demo.sh "$MACHINEGUARD_IMAGE" --monitoring
+}
+
+verify_revision_guard() {
+    local launcher="$PWD/docker/run_demo.sh" output
+    mismatch_checkout="$(mktemp -d)"
+    git clone --quiet --no-hardlinks . "$mismatch_checkout"
+    git -C "$mismatch_checkout" -c user.name="MachineGuard CI" -c user.email="ci@example.invalid" \
+        commit --quiet --allow-empty -m "Test a mismatched checkout revision"
+
+    if output="$(cd "$mismatch_checkout" && COMPOSE_PROJECT_NAME="$project" bash "$launcher" "$MACHINEGUARD_IMAGE" --monitoring 2>&1)"; then
+        echo 'The published-image launcher accepted a mismatched checkout.' >&2
+        exit 1
+    fi
+    if [[ "$output" != *"requires a matching Git checkout"* ]]; then
+        printf 'The launcher failed for an unexpected reason.\n%s\n' "$output" >&2
+        exit 1
+    fi
+    [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project")" ]]
+    [[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$project")" ]]
+    echo 'The launcher rejected a mismatched checkout before creating any containers or volumes.'
+}
+
+is_digest=false
+if [[ "${MACHINEGUARD_IMAGE:-}" == *@sha256:* ]]; then
+    is_digest=true
+    verify_revision_guard
+    start_published_demo
 else
-    compose build api
+    if [[ -n "${MACHINEGUARD_IMAGE:-}" ]]; then
+        docker image inspect "$MACHINEGUARD_IMAGE" >/dev/null
+    else
+        compose build api
+    fi
+    compose run --rm -T prepare-model
+    compose up --no-build --wait --wait-timeout 120
 fi
-compose run --rm -T prepare-model
-compose up --no-build --wait --wait-timeout 120
 address="$(compose port dashboard 8501)"
 curl --fail --silent --show-error --max-time 10 "http://$address/_stcore/health"
 first="$(compose exec -T dashboard python docker/smoke.py)"
+if [[ "$is_digest" == true ]]; then
+    api_container="$(compose ps -q api)"
+    start_published_demo
+    [[ "$(compose ps -q api)" == "$api_container" ]]
+    echo 'Repeating the launcher request preserved the running API container.'
+fi
 monitoring="$(compose exec -T -e MACHINEGUARD_GRAFANA_URL=http://grafana:3000 dashboard python docker/monitoring_smoke.py)"
 printf '%s\n' "$monitoring"
 if [[ "$monitoring" != *'"grafana_dashboard": "passed"'* ]]; then
@@ -42,7 +83,11 @@ alertmanager_address="$(compose port alertmanager 9093)"
 curl --fail --silent --show-error --max-time 10 "http://$alertmanager_address/-/ready" >/dev/null
 
 compose down
-compose up --no-build --wait --wait-timeout 120
+if [[ "$is_digest" == true ]]; then
+    start_published_demo
+else
+    compose up --no-build --wait --wait-timeout 120
+fi
 second="$(compose exec -T dashboard python docker/smoke.py)"
 if [ "$first" != "$second" ]; then
     printf 'Prediction changed after recreation.\nBefore: %s\nAfter: %s\n' "$first" "$second" >&2

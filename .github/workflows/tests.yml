@@ -35,12 +35,31 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      registry:
+        image: registry:3.1.4
+        ports:
+          - 5000/tcp
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Verify Compose prediction and restart
-        run: bash docker/smoke.sh
+      - name: Verify the digest-pinned launcher and Compose
+        shell: bash
+        env:
+          REGISTRY_PORT: ${{ job.services.registry.ports[5000] }}
+        run: |
+          registry="127.0.0.1:$REGISTRY_PORT/machineguard-ci"
+          tag="$registry:$GITHUB_SHA"
+          docker build \
+            --build-arg "MACHINEGUARD_IMAGE_REVISION=$GITHUB_SHA" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$tag" .
+          docker push "$tag"
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
+          [[ "$image" == "$registry@sha256:"* ]]
+          docker image rm "$tag" >/dev/null
+          MACHINEGUARD_IMAGE="$image" bash docker/smoke.sh
 
   publish-image:
     if: github.event_name == 'push'

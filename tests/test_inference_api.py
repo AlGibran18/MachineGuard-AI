@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from runpy import run_path
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
@@ -59,7 +60,6 @@ def tracked_model(tmp_path_factory):
 
     client = MlflowClient(tracking_uri=tracking_uri(store))
     experiment_id = client.create_experiment("inference test", artifact_location=(store / "artifacts").as_uri())
-    run_id = client.create_run(experiment_id).info.run_id
     params = {"dataset_sha256": BENCHMARK_SHA256, "split_seed": 42, "decision_threshold": threshold}
     tags = {
         "mlflow.source.git.commit": "a" * 40,
@@ -67,6 +67,7 @@ def tracked_model(tmp_path_factory):
         "dataset.dvc_pointer": "data/raw/ai4i2020.csv.dvc",
         "dataset.dvc_md5": "b" * 32,
     }
+    run_id = client.create_run(experiment_id, tags=tags).info.run_id
     snapshot = ModelSnapshot(model, validation, probabilities, store / "unused.csv")
     bundle = store / "bundle"
     digest = save_model_bundle(bundle, snapshot, run_id, params, tags)
@@ -86,6 +87,22 @@ def configured_model(tracked_model, monkeypatch):
     monkeypatch.setenv("MACHINEGUARD_MLFLOW_STORE", str(store))
     monkeypatch.setenv("MACHINEGUARD_MODEL_RUN_ID", run_id)
     return tracked_model
+
+
+def test_prepare_reuses_only_a_verified_run_for_the_checkout_revision(tracked_model, tmp_path):
+    script = Path(__file__).resolve().parents[1] / "docker" / "prepare_model.py"
+    reusable_run = run_path(str(script))["reusable_run"]
+    client, store, run_id, _, _ = tracked_model
+    selection = tmp_path / "run-id"
+    revision = client.get_run(run_id).data.tags["mlflow.source.git.commit"]
+    assert reusable_run(revision, selection, store) is None
+
+    selection.write_text(run_id + "\n", encoding="utf-8")
+    assert reusable_run(revision, selection, store) == run_id
+    assert reusable_run("f" * 40, selection, store) is None
+
+    selection.write_text("0" * 32 + "\n", encoding="utf-8")
+    assert reusable_run(revision, selection, store) is None
 
 
 def test_health_prediction_parity_and_inclusive_threshold(configured_model):

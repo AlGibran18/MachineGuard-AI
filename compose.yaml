@@ -18,6 +18,8 @@ services:
   api:
     image: *demo-image
     build: .
+    labels:
+      io.machineguard.demo.model-run: "${MACHINEGUARD_DEMO_RUN_ID:-}"
     environment:
       MACHINEGUARD_MLFLOW_STORE: /state/mlruns
     command:
