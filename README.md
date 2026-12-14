@@ -52,6 +52,7 @@ python -m src.compare_boosting
 | Verify a saved MLflow run | `python -m src.verify_model_artifact --run-id RUN_ID` | [Validation score and alert parity](docs/EXPERIMENT_TRACKING.md#verify-a-saved-model) |
 | Compare anomaly and failure alerts | `python -m src.evaluate_anomalies` | [Isolation Forest threshold and validation alert overlap](reports/ISOLATION_FOREST_VALIDATION.md) |
 | Explain a verified XGBoost run | `python -m src.explain_predictions --run-id RUN_ID` | [TreeSHAP feature ranking, example predictions, and additivity checks](reports/XGBOOST_EXPLAINABILITY.md) |
+| Measure batch drift for a verified XGBoost run | `python -m src.monitor_drift --run-id RUN_ID` | [Feature and score distances, alert counts, and distribution plots](reports/DRIFT_MONITORING.md) |
 | Serve a verified XGBoost run | `python -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000` | [FastAPI setup and prediction contract](docs/INFERENCE_API.md) |
 | Open the prediction dashboard | `python -m streamlit run src/dashboard/app.py` | [Local and Codespaces dashboard setup](docs/DASHBOARD.md) |
 
@@ -90,6 +91,8 @@ CI also publishes a `linux/amd64` demo image to GitHub Container Registry. Each 
 ## Monitoring
 
 Start the optional `monitoring` profile to collect FastAPI request counts, response durations, and prediction alerts. Use the demo script to send two valid observations and one invalid payload, then verify the counters in Prometheus. [Monitoring setup and PromQL queries](docs/MONITORING.md)
+
+The batch drift experiment compares the original AI4I training split, original validation, and a copy of validation with a **+10 Nm** torque offset. With the same verified XGBoost artifact and frozen alert threshold, the simulated offset increased the validation alert count from **52 to 182** out of 1,500 rows. [Drift results and reproduction steps](reports/DRIFT_MONITORING.md)
 
 ## Repository structure
 
@@ -131,6 +134,7 @@ MachineGuard-AI/
 │   ├── 01_data_understanding.ipynb
 │   └── 02_exploratory_analysis.ipynb
 ├── reports/
+│   ├── DRIFT_MONITORING.md
 │   ├── ISOLATION_FOREST_VALIDATION.md
 │   ├── LOGISTIC_REGRESSION_BASELINE.md
 │   ├── LOGISTIC_REGRESSION_THRESHOLDS.md
@@ -139,6 +143,7 @@ MachineGuard-AI/
 │   ├── XGBOOST_COMPARISON.md
 │   ├── XGBOOST_EXPLAINABILITY.md
 │   ├── XGBOOST_MODEL_CARD.md
+│   ├── drift_distributions.png
 │   ├── logistic_thresholds.png
 │   ├── shap_examples.png
 │   └── shap_importance.png
@@ -166,6 +171,8 @@ MachineGuard-AI/
 │   │   ├── explainability.py       # TreeSHAP contributions and margin checks
 │   │   ├── forest.py              # Random Forest reference pipeline
 │   │   └── logistic.py            # Reference model pipeline
+│   ├── monitoring/
+│   │   └── drift.py               # Paired torque simulation and distribution metrics
 │   ├── analyze_thresholds.py      # CLI for threshold analysis
 │   ├── compare_boosting.py        # CLI for the boosting comparison
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
@@ -173,6 +180,7 @@ MachineGuard-AI/
 │   ├── evaluate_anomalies.py      # CLI for validation alert overlap
 │   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
 │   ├── explain_predictions.py     # CLI for global and individual explanations
+│   ├── monitor_drift.py           # CLI for the reproducible batch drift report
 │   ├── track_experiment.py        # CLI for local MLflow tracking and model export
 │   ├── train_baseline.py          # CLI for training the baseline
 │   └── verify_model_artifact.py   # CLI for reloading a model and checking predictions
@@ -193,7 +201,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI verifies API metrics with demo traffic. The next monitoring milestone covers feature and score drift. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI verifies API metrics with demo traffic. The batch drift report measures input and score distributions with the verified model. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Dataset and license
 

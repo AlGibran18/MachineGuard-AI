@@ -44,6 +44,7 @@ flowchart LR
 | Serving | At startup, check the verified run and artifact digests. Keep the fitted pipeline in memory and return predictions with its threshold and run ID. | [FastAPI contract](INFERENCE_API.md) |
 | Dashboard | Send form readings to the API and show readiness, prediction details, and request errors in the browser. | [Streamlit setup](DASHBOARD.md) |
 | API monitoring | Export request counts, response duration, and prediction alerts. Prometheus scrapes the API on the Compose network. | [Monitoring guide](MONITORING.md) |
+| Batch drift monitoring | Reconstruct the training and validation partitions using the verified run. Compare feature and score distributions before and after a simulated torque offset on the validation rows. | [Drift report](../reports/DRIFT_MONITORING.md) |
 | Compose runtime | Prepare a verified MLflow run at a stable volume path. Start the dashboard after the API is healthy and publish the dashboard port. | [Compose setup](DOCKER_COMPOSE.md) |
 
 The data loader and feature pipeline share the same feature names and units. `UDI`, `Product ID`, and failure-mode flags stay outside classifier inputs. Existing CLI modules call the reusable components directly.
@@ -66,7 +67,8 @@ flowchart LR
     Anomaly --> UI
     Explanation --> UI
     API --> Operations["Serving metrics"]
-    API --> Drift["Feature and score drift reports"]
+    Data --> Drift["Batch feature and score drift report"]
+    Tracking --> Drift
 ```
 
 - **Artifact contract.** Store the fitted preprocessing pipeline with the classifier. Record the feature schema, dataset version and SHA-256, source commit, dependency versions, evaluation split, and decision threshold. Check that the serialized artifact reproduces the local pipeline predictions.

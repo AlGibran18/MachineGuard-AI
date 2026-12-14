@@ -19,7 +19,7 @@ from sklearn.pipeline import Pipeline
 
 from src.data.ai4i import BENCHMARK_SHA256
 from src.data.validation import load_dataset
-from src.features.preprocessing import DataPartition, split_dataset
+from src.features.preprocessing import DataPartition, DataSplits, split_dataset
 from src.features.schema import FEATURE_COLUMNS
 
 
@@ -224,10 +224,10 @@ def verify_model_bundle(
     ).verification
 
 
-def load_run_validation(
+def load_run_splits(
     client: MlflowClient, run: Run, dataset_path: Path
-) -> tuple[VerifiedModel, DataPartition]:
-    """Reconstruct the validation partition and verify the run's saved pipeline."""
+) -> tuple[VerifiedModel, DataSplits]:
+    """Reconstruct the benchmark splits and verify the saved pipeline on validation."""
     data, dataset_sha256 = load_dataset(dataset_path)
     if dataset_sha256 != BENCHMARK_SHA256:
         raise ValueError("The CSV SHA-256 differs from the original benchmark.")
@@ -235,9 +235,17 @@ def load_run_validation(
     if not manifest_sha256 or run.data.params.get("dataset_sha256") != dataset_sha256:
         raise ValueError("The run must reference a model manifest for this dataset version.")
 
-    validation = split_dataset(data, random_state=int(run.data.params["split_seed"])).validation
+    splits = split_dataset(data, random_state=int(run.data.params["split_seed"]))
     bundle = Path(client.download_artifacts(run.info.run_id, ARTIFACT_PATH))
     model = load_verified_model_bundle(
-        bundle, manifest_sha256, run.info.run_id, dataset_sha256, validation.X
+        bundle, manifest_sha256, run.info.run_id, dataset_sha256, splits.validation.X
     )
-    return model, validation
+    return model, splits
+
+
+def load_run_validation(
+    client: MlflowClient, run: Run, dataset_path: Path
+) -> tuple[VerifiedModel, DataPartition]:
+    """Return the verified model and its original validation observations."""
+    model, splits = load_run_splits(client, run, dataset_path)
+    return model, splits.validation
