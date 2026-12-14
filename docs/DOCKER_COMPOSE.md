@@ -26,7 +26,7 @@ docker compose down
 docker compose up --wait
 ```
 
-The volume retains the database, Skops bundle, and run selection when the containers are removed. Keep the same Compose project name to reuse it. To select a newly prepared model, run `docker compose run --rm prepare-model` again and restart the API with `docker compose restart api`. Wait until the API is healthy before requesting a prediction.
+The volume retains the database, Skops bundle, and run selection when the containers are removed. Keep the same Compose project name to reuse it. To select a newly prepared model in the manual workflow, run `docker compose run --rm prepare-model` again and recreate the API with `docker compose up --no-build --force-recreate --wait api`. Wait until the API is healthy before requesting a prediction.
 
 ## Verify and troubleshoot
 
