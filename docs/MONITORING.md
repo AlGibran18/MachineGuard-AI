@@ -49,6 +49,32 @@ An alert is **pending** while its condition is true and the configured wait is s
 
 Run `bash docker/smoke.sh` from the repository root to reproduce the CI check. It runs the rule fixtures with `promtool`, uses an isolated Compose project to stop and restart the test API, and checks the availability alert in each state. The fixtures also cover server error spikes, recovery, low traffic, and rejected readings. [Prometheus rule testing](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
 
+## Alert delivery demo
+
+Open [Alertmanager on port 9093](http://127.0.0.1:9093) after starting the monitoring profile. In Codespaces, forward port **9093** from the **Ports** panel with **Private** visibility and open the forwarded URL. Set `MACHINEGUARD_ALERTMANAGER_PORT` before startup if that port is busy.
+
+Prometheus sends active operational alerts to Alertmanager. The demo configuration groups alerts by name and severity and delivers firing and resolved notifications to the webhook in the Compose network. The receiver logs each notification and keeps the latest 50 in memory until the receiver restarts. [Alertmanager webhook configuration](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config)
+
+```bash
+bash docker/smoke.sh
+```
+
+The smoke test starts its own Compose project, checks the Alertmanager configuration with `amtool`, and stops its test API. The test waits for a `firing` delivery before restarting the API, then checks that the same alert group, fingerprint, and start time appear in the `resolved` delivery.
+
+To observe the notifications while the demo stack is running, stop only its API service and wait for a `firing` entry in the receiver logs. Press **Ctrl+C** to leave the log view.
+
+```bash
+docker compose --profile monitoring stop api
+docker compose --profile monitoring logs --follow alert-webhook
+```
+
+Start the API again and watch for the corresponding `resolved` entry.
+
+```bash
+docker compose --profile monitoring up --no-build --wait api
+docker compose --profile monitoring logs --follow alert-webhook
+```
+
 ## Replay demo traffic
 
 Run the check while the demo is idle so the measured count changes correspond to its three requests.

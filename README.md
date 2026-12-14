@@ -100,6 +100,8 @@ docker compose --profile monitoring up --no-build --wait
 
 Open the **MachineGuard API** dashboard in Grafana on port `3000` to view scrape status, prediction requests by HTTP status, errors, p95 latency, and model alerts. Replay demo traffic to verify the metrics in Prometheus and Grafana. In Codespaces, forward port `3000` with **Private** visibility. [Monitoring setup and demo](docs/MONITORING.md)
 
+Alertmanager on port `9093` groups operational alerts and sends firing and recovery notifications to a local demo webhook. Forward port `9093` with **Private** visibility in Codespaces. [Alert delivery demo](docs/MONITORING.md#alert-delivery-demo)
+
 The batch drift experiment compares the original AI4I training split, original validation, and a copy of validation with a **+10 Nm** torque offset. With the same verified XGBoost artifact and frozen alert threshold, the simulated offset increased the validation alert count from **52 to 182** out of 1,500 rows. [Drift results and reproduction steps](reports/DRIFT_MONITORING.md)
 
 ## Repository structure
@@ -133,13 +135,18 @@ MachineGuard-AI/
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   └── PROJECT_CHARTER.md         # Scope, goals, and risks
 ├── docker/
+│   ├── check_alert_delivery.py   # Verify the webhook receives firing and recovery events
+│   ├── check_operational_alert.py # Verify Prometheus alert state transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
 │   ├── smoke.py                  # Compare dashboard output with the live API
 │   └── smoke.sh                  # Verify startup and volume persistence
 ├── monitoring/
 │   ├── prometheus.yml             # Internal FastAPI scrape target
-│   └── grafana/                   # Provisioned Prometheus source and API dashboard
+│   ├── alertmanager/              # Notification routing and local demo webhook
+│   ├── grafana/                   # Provisioned Prometheus source and API dashboard
+│   ├── rules/                     # Prometheus operational alerts
+│   └── tests/                     # Prometheus rule fixtures
 ├── notebooks/
 │   ├── 01_data_understanding.ipynb
 │   └── 02_exploratory_analysis.ipynb

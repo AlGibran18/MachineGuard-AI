@@ -64,6 +64,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      alertmanager:
+        condition: service_healthy
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/rules:/etc/prometheus/rules:ro
@@ -102,6 +104,43 @@ services:
       retries: 12
       start_period: 15s
 
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    depends_on:
+      alert-webhook:
+        condition: service_healthy
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:${MACHINEGUARD_ALERTMANAGER_PORT:-9093}:9093"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9093/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  alert-webhook:
+    image: *demo-image
+    pull_policy: never
+    profiles: [monitoring]
+    command: [python, -m, uvicorn, "alert_webhook:app", --host, 0.0.0.0, --port, "8080", --no-access-log]
+    volumes:
+      - ./monitoring/alertmanager/webhook.py:/app/alert_webhook.py:ro
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
 volumes:
   model-state:
   prometheus-data:
+  alertmanager-data:
