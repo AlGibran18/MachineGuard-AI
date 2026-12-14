@@ -5,6 +5,8 @@ release_a="${MACHINEGUARD_IMAGE:?Set the initial digest-pinned test image.}"
 registry="${RELEASE_TEST_REGISTRY:?Set the isolated CI registry repository.}"
 source_checkout="$(git rev-parse --show-toplevel)"
 test_checkout="$(mktemp -d)"
+# The non-root application user needs to read this bind-mounted checkout.
+chmod 0755 "$test_checkout"
 export COMPOSE_PROJECT_NAME="machineguard-release-test-$$-$RANDOM"
 export MACHINEGUARD_DASHBOARD_PORT=0
 
@@ -106,6 +108,8 @@ git switch --quiet --detach "$revision_a"
 bash docker/run_demo.sh --rollback
 prediction_rollback="$(snapshot)"
 [[ "$prediction_rollback" == "$prediction_a" ]]
+running_image="$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q api)")"
+[[ "$running_image" == "$release_a" ]]
 restored="$(bash docker/run_demo.sh --status)"
 python3 - "$restored" "$history_a" "$history_b" <<'PY'
 import json
