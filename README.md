@@ -88,7 +88,13 @@ Open the dashboard on port `8501`. The first setup writes the verified MLflow ru
 
 The monitoring profile also loads Prometheus alerts for an unreachable API scrape target and a sustained increase in prediction server errors. The Compose smoke test verifies that the availability alert fires during a test outage and clears after recovery. [Operational alerts and Codespaces instructions](docs/MONITORING.md#operational-alerts)
 
-CI also publishes a `linux/amd64` demo image to GitHub Container Registry. Each release identifies its source commit, and a fresh runner pulls the published digest and repeats the prediction and restart checks. Follow the registry guide to run that exact image in Codespaces. [Registry releases and usage](docs/GHCR.md)
+CI also publishes a `linux/amd64` demo image to GitHub Container Registry. After checking out the matching release commit, start the published image and monitoring services with one command.
+
+```bash
+bash docker/run_demo.sh 'ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_DIGEST' --monitoring
+```
+
+The launcher checks the image revision before starting Compose and reuses the selected verified model on repeat starts. A fresh CI runner pulls the published digest and exercises the same workflow. [Registry releases and Codespaces setup](docs/GHCR.md)
 
 ## Monitoring
 
@@ -139,6 +145,7 @@ MachineGuard-AI/
 │   ├── check_operational_alert.py # Verify Prometheus alert state transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
+│   ├── run_demo.sh               # Start a published image by digest
 │   ├── smoke.py                  # Compare dashboard output with the live API
 │   └── smoke.sh                  # Verify startup and volume persistence
 ├── monitoring/
