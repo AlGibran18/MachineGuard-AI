@@ -45,6 +45,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify the digest-pinned launcher and Compose
+        id: candidate
         shell: bash
         env:
           REGISTRY_PORT: ${{ job.services.registry.ports[5000] }}
@@ -60,6 +61,12 @@ jobs:
           [[ "$image" == "$registry@sha256:"* ]]
           docker image rm "$tag" >/dev/null
           MACHINEGUARD_IMAGE="$image" bash docker/smoke.sh
+          printf 'image=%s\nregistry=%s\n' "$image" "$registry" >> "$GITHUB_OUTPUT"
+      - name: Verify upgrade, failed deployment, and rollback
+        env:
+          MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
+          RELEASE_TEST_REGISTRY: ${{ steps.candidate.outputs.registry }}
+        run: bash docker/release_smoke.sh
 
   publish-image:
     if: github.event_name == 'push'

@@ -94,7 +94,7 @@ CI also publishes a `linux/amd64` demo image to GitHub Container Registry. After
 bash docker/run_demo.sh 'ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_DIGEST' --monitoring
 ```
 
-The launcher checks the image revision before starting Compose and reuses the selected verified model on repeat starts. A fresh CI runner pulls the published digest and exercises the same workflow. [Registry releases and Codespaces setup](docs/GHCR.md)
+The launcher checks the image revision before starting Compose and reuses the selected verified model on repeat starts. It records a release only after Compose is healthy and the API reports the expected model run. Use `--status` to inspect the last two healthy releases and `--rollback` from the matching previous checkout to restore its exact model. CI tests a release upgrade, an unhealthy deployment, and a rollback that restores the original prediction. [Upgrade and rollback in Codespaces](docs/GHCR.md#upgrade-and-rollback)
 
 ## Monitoring
 
@@ -145,6 +145,8 @@ MachineGuard-AI/
 │   ├── check_operational_alert.py # Verify Prometheus alert state transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
+│   ├── release_smoke.sh          # Verify upgrade, failed startup, and rollback
+│   ├── run_demo.py               # Verify and record release changes
 │   ├── run_demo.sh               # Start a published image by digest
 │   ├── smoke.py                  # Compare dashboard output with the live API
 │   └── smoke.sh                  # Verify startup and volume persistence
