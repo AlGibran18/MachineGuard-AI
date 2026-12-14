@@ -66,6 +66,7 @@ services:
         condition: service_healthy
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
     ports:
       - "127.0.0.1:${MACHINEGUARD_PROMETHEUS_PORT:-9090}:9090"

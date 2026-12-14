@@ -4,7 +4,7 @@
 
 MachineGuard AI estimates whether an operating-condition observation is associated with a recorded machine failure. Version 1 uses the synthetic **AI4I 2020 Predictive Maintenance Dataset**. The benchmark supports comparison on this dataset. Field reliability and Remaining Useful Life prediction require separate data and evaluation.
 
-[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Dashboard](#dashboard) · [Docker Compose](#docker-compose) · [Monitoring](#monitoring) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Dashboard](#dashboard) · [Docker Compose](#docker-compose) · [Monitoring](#monitoring) · [Operational alerts](docs/MONITORING.md#operational-alerts) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Current milestone
 
@@ -85,6 +85,8 @@ docker compose up --wait
 ```
 
 Open the dashboard on port `8501`. The first setup writes the verified MLflow run to a named volume. Subsequent starts reuse that run. The CI smoke test recreates both containers and checks that the prediction and run ID match before and after recreation. [Compose setup and troubleshooting](docs/DOCKER_COMPOSE.md)
+
+The monitoring profile also loads Prometheus alerts for an unreachable API scrape target and a sustained increase in prediction server errors. The Compose smoke test verifies that the availability alert fires during a test outage and clears after recovery. [Operational alerts and Codespaces instructions](docs/MONITORING.md#operational-alerts)
 
 CI also publishes a `linux/amd64` demo image to GitHub Container Registry. Each release identifies its source commit, and a fresh runner pulls the published digest and repeats the prediction and restart checks. Follow the registry guide to run that exact image in Codespaces. [Registry releases and usage](docs/GHCR.md)
 
