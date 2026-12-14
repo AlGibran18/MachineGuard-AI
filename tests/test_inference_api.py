@@ -60,7 +60,6 @@ def tracked_model(tmp_path_factory):
 
     client = MlflowClient(tracking_uri=tracking_uri(store))
     experiment_id = client.create_experiment("inference test", artifact_location=(store / "artifacts").as_uri())
-    run_id = client.create_run(experiment_id).info.run_id
     params = {"dataset_sha256": BENCHMARK_SHA256, "split_seed": 42, "decision_threshold": threshold}
     tags = {
         "mlflow.source.git.commit": "a" * 40,
@@ -68,6 +67,7 @@ def tracked_model(tmp_path_factory):
         "dataset.dvc_pointer": "data/raw/ai4i2020.csv.dvc",
         "dataset.dvc_md5": "b" * 32,
     }
+    run_id = client.create_run(experiment_id, tags=tags).info.run_id
     snapshot = ModelSnapshot(model, validation, probabilities, store / "unused.csv")
     bundle = store / "bundle"
     digest = save_model_bundle(bundle, snapshot, run_id, params, tags)
