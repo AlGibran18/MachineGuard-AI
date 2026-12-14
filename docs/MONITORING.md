@@ -1,4 +1,4 @@
-# Monitor the API with Prometheus
+# Monitor the API with Prometheus and Grafana
 
 FastAPI exposes metrics on `/metrics`. The optional Compose profile runs Prometheus, which scrapes `api:8000` every five seconds on the Compose network. Prometheus serves a query interface on host loopback, and the named `prometheus-data` volume stores scraped samples across container recreation.
 
@@ -11,7 +11,15 @@ docker compose --profile monitoring up --no-build --wait
 docker compose --profile monitoring ps
 ```
 
-Open [Prometheus on port 9090](http://127.0.0.1:9090). In Codespaces, forward port **9090** from the **Ports** panel with private visibility and open the forwarded URL. Set `MACHINEGUARD_PROMETHEUS_PORT` before startup if the host port is busy. [GitHub Codespaces port forwarding](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
+Open [Prometheus on port 9090](http://127.0.0.1:9090) for ad hoc queries. In Codespaces, forward port **9090** from the **Ports** panel with **Private** visibility and open the forwarded URL. Set `MACHINEGUARD_PROMETHEUS_PORT` before startup if the host port is busy. [GitHub Codespaces port forwarding](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
+
+## Open the Grafana dashboard
+
+Open [MachineGuard API in Grafana](http://127.0.0.1:3000/d/machineguard-api/machineguard-api). In Codespaces, forward port **3000** from the **Ports** panel with **Private** visibility. Open the forwarded URL and select **MachineGuard API** under **Dashboards**, or append `/d/machineguard-api/machineguard-api` to the forwarded URL. Set `MACHINEGUARD_GRAFANA_PORT` before startup if the port is busy.
+
+Compose binds Grafana to loopback and serves the demo in read-only Viewer mode. Grafana provisions the dashboard and its Prometheus data source from the versioned files under [`monitoring/grafana`](../monitoring/grafana). The configuration connects to Prometheus on the internal Compose network.
+
+The dashboard shows Prometheus scrape reachability, rejection and error counts, model alert counts, prediction requests by HTTP status, and the five-minute p95 latency for successful predictions. Request and alert counts reset when the API restarts. Prometheus retains its scraped history in the named volume.
 
 ## Metrics and queries
 
@@ -33,7 +41,10 @@ The duration histogram measures time up to response headers. Rate and increase q
 Run the check while the demo is idle so the measured count changes correspond to its three requests.
 
 ```bash
-docker compose --profile monitoring exec -T dashboard python docker/monitoring_smoke.py
+docker compose --profile monitoring exec -T -e MACHINEGUARD_GRAFANA_URL=http://grafana:3000 \
+  dashboard python docker/monitoring_smoke.py
 ```
 
-The script sends two valid AI4I benchmark observations, one of which raises an alert. It also submits a reading with zero air temperature to trigger HTTP `422`. It checks increments for both statuses, the alert, and the latency histogram. Then it waits for those counts to appear in Prometheus. The same check runs in CI alongside prediction parity and restart verification.
+The script sends two valid AI4I benchmark observations, one of which raises an alert. It also submits a reading with zero air temperature to trigger HTTP `422`. It checks the API counters and latency histogram, waits for Prometheus to scrape the new values, and verifies the provisioned Grafana panels through their configured data source. A successful run prints `"grafana_dashboard": "passed"`.
+
+On a fresh API process, submit a prediction in Streamlit before running the demo to give the latency panel a baseline. The demo waits for that baseline to be scraped before sending more requests. The CI smoke test prepares this baseline by checking prediction parity first.

@@ -4,6 +4,7 @@ set -euo pipefail
 project="machineguard-smoke-$$-$RANDOM"
 export MACHINEGUARD_DASHBOARD_PORT=0
 export MACHINEGUARD_PROMETHEUS_PORT=0
+export MACHINEGUARD_GRAFANA_PORT=0
 
 compose() {
     docker compose --project-name "$project" --profile monitoring "$@"
@@ -28,7 +29,14 @@ compose up --no-build --wait --wait-timeout 120
 address="$(compose port dashboard 8501)"
 curl --fail --silent --show-error --max-time 10 "http://$address/_stcore/health"
 first="$(compose exec -T dashboard python docker/smoke.py)"
-compose exec -T dashboard python docker/monitoring_smoke.py
+monitoring="$(compose exec -T -e MACHINEGUARD_GRAFANA_URL=http://grafana:3000 dashboard python docker/monitoring_smoke.py)"
+printf '%s\n' "$monitoring"
+if [[ "$monitoring" != *'"grafana_dashboard": "passed"'* ]]; then
+    echo 'The monitoring smoke test did not verify the Grafana dashboard.' >&2
+    exit 1
+fi
+grafana_address="$(compose port grafana 3000)"
+curl --fail --silent --show-error --max-time 10 "http://$grafana_address/d/machineguard-api/machineguard-api" >/dev/null
 
 compose down
 compose up --no-build --wait --wait-timeout 120

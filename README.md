@@ -90,7 +90,13 @@ CI also publishes a `linux/amd64` demo image to GitHub Container Registry. Each 
 
 ## Monitoring
 
-Start the optional `monitoring` profile to collect FastAPI request counts, response durations, and prediction alerts. Use the demo script to send two valid observations and one invalid payload, then verify the counters in Prometheus. [Monitoring setup and PromQL queries](docs/MONITORING.md)
+After preparing the model in Docker Compose, start the optional monitoring profile.
+
+```bash
+docker compose --profile monitoring up --no-build --wait
+```
+
+Open the **MachineGuard API** dashboard in Grafana on port `3000` to view scrape status, prediction requests by HTTP status, errors, p95 latency, and model alerts. Replay demo traffic to verify the metrics in Prometheus and Grafana. In Codespaces, forward port `3000` with **Private** visibility. [Monitoring setup and demo](docs/MONITORING.md)
 
 The batch drift experiment compares the original AI4I training split, original validation, and a copy of validation with a **+10 Nm** torque offset. With the same verified XGBoost artifact and frozen alert threshold, the simulated offset increased the validation alert count from **52 to 182** out of 1,500 rows. [Drift results and reproduction steps](reports/DRIFT_MONITORING.md)
 
@@ -129,7 +135,9 @@ MachineGuard-AI/
 │   ├── prepare_model.py          # Verify and select the Compose model run
 │   ├── smoke.py                  # Compare dashboard output with the live API
 │   └── smoke.sh                  # Verify startup and volume persistence
-├── monitoring/prometheus.yml      # Internal FastAPI scrape target
+├── monitoring/
+│   ├── prometheus.yml             # Internal FastAPI scrape target
+│   └── grafana/                   # Provisioned Prometheus source and API dashboard
 ├── notebooks/
 │   ├── 01_data_understanding.ipynb
 │   └── 02_exploratory_analysis.ipynb
