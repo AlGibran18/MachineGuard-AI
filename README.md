@@ -91,7 +91,9 @@ The monitoring profile also loads Prometheus alerts for an unreachable API scrap
 CI also publishes a `linux/amd64` demo image to GitHub Container Registry. After checking out the matching release commit, start the published image and monitoring services with one command.
 
 ```bash
-bash docker/run_demo.sh 'ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_DIGEST' --monitoring
+image='ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_DIGEST'
+python3 docker/verify_attestations.py "$image" "$(git rev-parse HEAD)" && \
+  bash docker/run_demo.sh "$image" --monitoring
 ```
 
 The launcher checks the image revision before starting Compose and reuses the selected verified model on repeat starts. It records a release only after Compose is healthy and the API reports the expected model run. Use `--status` to inspect the last two healthy releases and `--rollback` from the matching previous checkout to restore its exact model. CI tests a release upgrade, an unhealthy deployment, and a rollback that restores the original prediction. [Upgrade and rollback in Codespaces](docs/GHCR.md#upgrade-and-rollback)
@@ -99,6 +101,8 @@ The launcher checks the image revision before starting Compose and reuses the se
 Create a portable backup with `python3 docker/recovery.py backup backups/machineguard-release.zip`. The recovery command checks the archive and restores the saved model and release history in a new Compose project. [Backup and disaster recovery](docs/RECOVERY.md)
 
 CI scans each candidate and release application image (Python 3.12 on Debian Trixie) for OS and Python dependency vulnerabilities with Trivy. Its audit artifacts include a CycloneDX Software Bill of Materials (SBOM), the vulnerability report, and an image-linked summary listing all critical findings. The release gate requires all reported critical vulnerabilities with available fixes to be resolved. [Image security audit and SBOM](docs/SECURITY_AUDIT.md)
+
+Release CI uses GitHub OIDC to create signed build provenance and SBOM attestations for the audited GHCR image digest. A fresh runner verifies both attestations against the expected workflow and source commit, compares the signed inventory with the original audit, and rejects mismatched identities and digests. [Artifact verification and Codespaces instructions](docs/ARTIFACT_PROVENANCE.md)
 
 ## Monitoring
 
@@ -123,7 +127,7 @@ MachineGuard-AI/
 ├── .devcontainer/               # Python 3.12 development environment
 ├── .dockerignore                # Allowlist for the image build context
 ├── .dvc/                        # DVC workspace and cache configuration
-├── .github/workflows/tests.yml    # Dependency checks and pytest
+├── .github/workflows/tests.yml    # Tests, image audit, publication, and attestations
 ├── .streamlit/config.toml         # Dashboard theme
 ├── Dockerfile                    # Image shared by model preparation, API, and dashboard
 ├── compose.yaml                  # Services, health checks, and model volume
@@ -134,6 +138,7 @@ MachineGuard-AI/
 │   └── README.md                  # Download, provenance, and attribution
 ├── docs/
 │   ├── ARCHITECTURE.md            # Implemented pipeline and target runtime
+│   ├── ARTIFACT_PROVENANCE.md     # Signed provenance and SBOM verification
 │   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
 │   ├── DASHBOARD.md               # Local and Codespaces dashboard setup
 │   ├── DOCKER_COMPOSE.md           # Container setup and integration checks
@@ -158,7 +163,8 @@ MachineGuard-AI/
 │   ├── run_demo.sh               # Start a published image by digest
 │   ├── security_audit.py         # Audit the local release image and generate its SBOM
 │   ├── smoke.py                  # Compare dashboard output with the live API
-│   └── smoke.sh                  # Verify startup and volume persistence
+│   ├── smoke.sh                  # Verify startup and volume persistence
+│   └── verify_attestations.py    # Verify signed GHCR image provenance and SBOM
 ├── monitoring/
 │   ├── prometheus.yml             # Internal FastAPI scrape target
 │   ├── alertmanager/              # Notification routing and local demo webhook
@@ -241,4 +247,3 @@ The benchmark, model verification, FastAPI service, and Streamlit dashboard are 
 ## Dataset and license
 
 [AI4I 2020 Predictive Maintenance Dataset](https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+maintenance+dataset) is distributed under CC BY 4.0. The source code is under [MIT](LICENSE). Dataset handling and attribution are documented in the [dataset guide](data/README.md).
-

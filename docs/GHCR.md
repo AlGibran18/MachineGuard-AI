@@ -2,13 +2,13 @@
 
 MachineGuard AI publishes a shared `linux/amd64` image for model preparation, FastAPI, and Streamlit. The workflow tests the image with Compose before pushing it to `ghcr.io/algibran18/machineguard-ai`. A fresh runner pulls the published digest, verifies the source revision label, and repeats the prediction and volume persistence checks. The run summary lists the tag and full digest reference.
 
-Pushes to `main` produce `sha-<full-git-commit>` tags. The Phase 8B verification branch uses `candidate-<full-git-commit>` so reviewers can test a registry image before the release workflow runs on `main`.
+Pushes to `main` produce `sha-<full-git-commit>` tags. The Phase 8B and Phase 10E verification branches use `candidate-<full-git-commit>` so reviewers can test a registry image before the release workflow runs on `main`. Phase 10E adds signed build provenance and SBOM attestations for the published digest. [Verify signed artifacts](ARTIFACT_PROVENANCE.md)
 
 ## Run a published image
 
 Use a Docker-enabled Codespace or local Docker Engine with Compose v2, Git, and Python 3.12. From the release workflow summary, take the full source commit from the image tag and the full image digest reference. Check out that commit in a regular Git checkout and run the launcher from the repository. Model preparation records the revision and reads the benchmark DVC pointer and model card from the checkout. The training code comes from the image.
 
-Copy the full digest reference from the workflow summary. If the package requires sign-in, run `docker login ghcr.io` with a GitHub personal access token (classic) that has `read:packages` and access to the package. [GHCR authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+Copy the full digest reference from the workflow summary. If the package requires sign-in, run `docker login ghcr.io` with a GitHub personal access token (classic) that has `read:packages` and access to the package. [GHCR authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry). For signed releases, follow the [attestation verification instructions](ARTIFACT_PROVENANCE.md#verify-a-release-in-codespaces) before starting the launcher.
 
 ```bash
 bash docker/run_demo.sh 'ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_DIGEST' --monitoring

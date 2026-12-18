@@ -18,6 +18,10 @@ Download the `security-candidate-<commit>` or `security-release-<commit>` artifa
 | `image-sbom.cdx.json` | CycloneDX inventory derived from the same scan |
 | `summary.json` | Image ID, source revision, scanner information, component counts, severity counts, all critical findings, and the subset with available fixes |
 | `published-image.txt` | GHCR digest reference, added for a successful publication |
+| `provenance.sigstore.json` | Signed build provenance bundle for the published digest |
+| `sbom.sigstore.json` | Signed CycloneDX SBOM bundle for the same digest |
+
+The release workflow signs the audited SBOM after checking the published manifest's configuration digest against the audited image ID. See [artifact provenance and verification](ARTIFACT_PROVENANCE.md).
 
 For a fixable critical finding, check the advisory and the reported installed and fixed versions. Update the affected component and rebuild the image, then repeat the audit and regression tests before publication. The report reflects vulnerability information available to the scanner when the audit runs.
 
@@ -37,4 +41,3 @@ python3 docker/security_audit.py machineguard-audit:local security-audit
 Choose a new output directory for each audit. Review `summary.json` and the detailed vulnerability report. The scanner's nonzero exit on an incomplete audit or a fixable critical finding makes the release job fail.
 
 The [Trivy image documentation](https://trivy.dev/docs/latest/target/container_image/) and [SBOM documentation](https://trivy.dev/docs/latest/supply-chain/sbom/) describe the scanner and inventory formats.
-

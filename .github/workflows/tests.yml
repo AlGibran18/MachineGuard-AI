@@ -3,7 +3,7 @@ name: Python tests
 on:
   pull_request:
   push:
-    branches: [main, phase-8b/ghcr]
+    branches: [main, phase-8b/ghcr, phase-10e/artifact-provenance]
 
 permissions:
   contents: read
@@ -95,6 +95,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     outputs:
       image: ${{ steps.publish.outputs.image }}
       image_id: ${{ steps.build.outputs.image_id }}
@@ -135,17 +137,46 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_REPOSITORY: ${{ steps.build.outputs.repository }}
           IMAGE_TAG: ${{ steps.build.outputs.tag }}
+          IMAGE_ID: ${{ steps.build.outputs.image_id }}
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE_TAG"
           digest="$(docker buildx imagetools inspect "$IMAGE_TAG" --format '{{json .Manifest}}' | jq -er '.digest')"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          printf 'image=%s@%s\n' "$IMAGE_REPOSITORY" "$digest" >> "$GITHUB_OUTPUT"
+          image="$IMAGE_REPOSITORY@$digest"
+          config_id="$(docker buildx imagetools inspect --raw "$image" | jq -er '.config.digest')"
+          audited_id="$(jq -er '.image_id' "$RUNNER_TEMP/machineguard-security/summary.json")"
+          [[ "$config_id" == "$IMAGE_ID" && "$config_id" == "$audited_id" ]]
+          printf 'image=%s\ndigest=%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
           printf 'Image tag: `%s`\n\nImage digest reference: `%s@%s`\n' "$IMAGE_TAG" "$IMAGE_REPOSITORY" "$digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Record the published digest with the audit
         env:
           PUBLISHED_IMAGE: ${{ steps.publish.outputs.image }}
         run: printf '%s\n' "$PUBLISHED_IMAGE" > "$RUNNER_TEMP/machineguard-security/published-image.txt"
+      - name: Sign image build provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.build.outputs.repository }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Sign the audited CycloneDX SBOM
+        id: sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.build.outputs.repository }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          sbom-path: ${{ runner.temp }}/machineguard-security/image-sbom.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - name: Record signed attestation bundles
+        env:
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM_BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
+        run: |
+          cp "$PROVENANCE_BUNDLE" "$RUNNER_TEMP/machineguard-security/provenance.sigstore.json"
+          cp "$SBOM_BUNDLE" "$RUNNER_TEMP/machineguard-security/sbom.sigstore.json"
       - name: Upload release audit and SBOM
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -161,6 +192,8 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: read
+      attestations: read
     env:
       MACHINEGUARD_IMAGE: ${{ needs.publish-image.outputs.image }}
       MACHINEGUARD_IMAGE_ID: ${{ needs.publish-image.outputs.image_id }}
@@ -178,5 +211,37 @@ jobs:
           revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MACHINEGUARD_IMAGE")"
           [[ "$revision" == "$GITHUB_SHA" ]]
           [[ "$(docker image inspect --format '{{.Id}}' "$MACHINEGUARD_IMAGE")" == "$MACHINEGUARD_IMAGE_ID" ]]
+      - name: Verify signed provenance and original SBOM
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          audit="$RUNNER_TEMP/machineguard-security"
+          gh run download "$GITHUB_RUN_ID" --name "security-release-$GITHUB_SHA" --dir "$audit"
+          python3 docker/verify_attestations.py "$MACHINEGUARD_IMAGE" "$GITHUB_SHA" \
+            --source-ref "$GITHUB_REF" --sbom "$audit/image-sbom.cdx.json"
+          python3 docker/verify_attestations.py "$MACHINEGUARD_IMAGE" "$GITHUB_SHA" \
+            --source-ref "$GITHUB_REF" --sbom "$audit/image-sbom.cdx.json" --from-registry
+      - name: Reject invalid attestation policies and digest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if python3 docker/verify_attestations.py "$MACHINEGUARD_IMAGE" "$(printf '%040d' 0)" --source-ref "$GITHUB_REF"; then
+            echo 'Unexpected success with an incorrect source revision' >&2
+            exit 1
+          fi
+          if python3 docker/verify_attestations.py "$MACHINEGUARD_IMAGE" "$GITHUB_SHA" --source-ref refs/heads/incorrect-release-branch; then
+            echo 'Unexpected success with an incorrect source ref' >&2
+            exit 1
+          fi
+          if gh attestation verify "oci://$MACHINEGUARD_IMAGE" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/incorrect.yml" --source-digest "$GITHUB_SHA"; then
+            echo 'Unexpected success with an incorrect signing workflow' >&2
+            exit 1
+          fi
+          wrong_image="${MACHINEGUARD_IMAGE%@*}@sha256:$(printf '%064d' 0)"
+          if python3 docker/verify_attestations.py "$wrong_image" "$GITHUB_SHA" --source-ref "$GITHUB_REF" --from-registry; then
+            echo 'Unexpected success with an incorrect image digest' >&2
+            exit 1
+          fi
       - name: Verify registry image prediction and restart
         run: bash docker/smoke.sh
