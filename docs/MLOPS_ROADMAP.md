@@ -21,6 +21,7 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | API monitoring — implemented | [Prometheus metrics and reproducible demo traffic](MONITORING.md) | Verify request counts, response duration, rejections, and prediction alerts against live API traffic. |
 | Batch drift monitoring — implemented | [Feature and score distribution report](../reports/DRIFT_MONITORING.md) using a verified XGBoost artifact | Reproduce a fixed torque offset on the original validation rows and confirm that the other five input distributions stay identical in the paired comparison. |
 | Release recovery — implemented | [Checksummed backup and restore](RECOVERY.md) of the model volume and recorded releases | Restore the current and previous verified model runs in a fresh environment and reject damaged archives before importing model resources. |
+| Release security audit — implemented | [Trivy vulnerability audit and CycloneDX SBOM](SECURITY_AUDIT.md) for the application image | Account for OS and Python packages, resolve critical findings with available fixes, and verify that the published digest corresponds to the audited image. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 

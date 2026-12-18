@@ -237,3 +237,4 @@ mlruns/
 *.joblib
 *.pkl
 /backups/
+/security-audit/

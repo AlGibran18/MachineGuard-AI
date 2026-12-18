@@ -34,7 +34,7 @@ jobs:
   compose-smoke:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       registry:
         image: registry:3.1.4
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Verify the digest-pinned launcher and Compose
+      - name: Build and pull the candidate image
         id: candidate
         shell: bash
         env:
@@ -60,8 +60,27 @@ jobs:
           image="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
           [[ "$image" == "$registry@sha256:"* ]]
           docker image rm "$tag" >/dev/null
-          MACHINEGUARD_IMAGE="$image" bash docker/smoke.sh
+          docker pull "$image"
           printf 'image=%s\nregistry=%s\n' "$image" "$registry" >> "$GITHUB_OUTPUT"
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+      - name: Audit candidate image and generate SBOM
+        env:
+          AUDIT_IMAGE: ${{ steps.candidate.outputs.image }}
+        run: python3 docker/security_audit.py "$AUDIT_IMAGE" "$RUNNER_TEMP/machineguard-security"
+      - name: Upload candidate audit and SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/machineguard-security/
+          if-no-files-found: warn
+      - name: Verify the digest-pinned launcher and Compose
+        env:
+          MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
+        run: bash docker/smoke.sh
       - name: Verify upgrades, rollback, and disaster recovery
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
@@ -72,12 +91,13 @@ jobs:
     if: github.event_name == 'push'
     needs: pytest
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
     outputs:
       image: ${{ steps.publish.outputs.image }}
+      image_id: ${{ steps.build.outputs.image_id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -98,7 +118,16 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --tag "$image" .
           MACHINEGUARD_IMAGE="$image" bash docker/smoke.sh
-          printf 'repository=%s\ntag=%s\n' "$repository" "$image" >> "$GITHUB_OUTPUT"
+          image_id="$(docker image inspect --format '{{.Id}}' "$image")"
+          printf 'repository=%s\ntag=%s\nimage_id=%s\n' "$repository" "$image" "$image_id" >> "$GITHUB_OUTPUT"
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+      - name: Audit release image and generate SBOM
+        env:
+          AUDIT_IMAGE: ${{ steps.build.outputs.tag }}
+        run: python3 docker/security_audit.py "$AUDIT_IMAGE" "$RUNNER_TEMP/machineguard-security"
       - name: Publish the tested image to GHCR
         id: publish
         shell: bash
@@ -113,6 +142,17 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf 'image=%s@%s\n' "$IMAGE_REPOSITORY" "$digest" >> "$GITHUB_OUTPUT"
           printf 'Image tag: `%s`\n\nImage digest reference: `%s@%s`\n' "$IMAGE_TAG" "$IMAGE_REPOSITORY" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the published digest with the audit
+        env:
+          PUBLISHED_IMAGE: ${{ steps.publish.outputs.image }}
+        run: printf '%s\n' "$PUBLISHED_IMAGE" > "$RUNNER_TEMP/machineguard-security/published-image.txt"
+      - name: Upload release audit and SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-release-${{ github.sha }}
+          path: ${{ runner.temp }}/machineguard-security/
+          if-no-files-found: warn
 
   verify-registry-image:
     needs: publish-image
@@ -123,6 +163,7 @@ jobs:
       packages: read
     env:
       MACHINEGUARD_IMAGE: ${{ needs.publish-image.outputs.image }}
+      MACHINEGUARD_IMAGE_ID: ${{ needs.publish-image.outputs.image_id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -136,5 +177,6 @@ jobs:
           docker pull "$MACHINEGUARD_IMAGE"
           revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$MACHINEGUARD_IMAGE")"
           [[ "$revision" == "$GITHUB_SHA" ]]
+          [[ "$(docker image inspect --format '{{.Id}}' "$MACHINEGUARD_IMAGE")" == "$MACHINEGUARD_IMAGE_ID" ]]
       - name: Verify registry image prediction and restart
         run: bash docker/smoke.sh
