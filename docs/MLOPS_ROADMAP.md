@@ -20,6 +20,7 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Registry integration — implemented | [GitHub Container Registry releases](GHCR.md) tagged by source commit and recorded by digest | Pull the exact published image on a fresh runner and verify predictions and volume persistence after recreating the services. |
 | API monitoring — implemented | [Prometheus metrics and reproducible demo traffic](MONITORING.md) | Verify request counts, response duration, rejections, and prediction alerts against live API traffic. |
 | Batch drift monitoring — implemented | [Feature and score distribution report](../reports/DRIFT_MONITORING.md) using a verified XGBoost artifact | Reproduce a fixed torque offset on the original validation rows and confirm that the other five input distributions stay identical in the paired comparison. |
+| Release recovery — implemented | [Checksummed backup and restore](RECOVERY.md) of the model volume and recorded releases | Restore the current and previous verified model runs in a fresh environment and reject damaged archives before importing model resources. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 

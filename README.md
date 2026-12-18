@@ -96,6 +96,8 @@ bash docker/run_demo.sh 'ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_
 
 The launcher checks the image revision before starting Compose and reuses the selected verified model on repeat starts. It records a release only after Compose is healthy and the API reports the expected model run. Use `--status` to inspect the last two healthy releases and `--rollback` from the matching previous checkout to restore its exact model. CI tests a release upgrade, an unhealthy deployment, and a rollback that restores the original prediction. [Upgrade and rollback in Codespaces](docs/GHCR.md#upgrade-and-rollback)
 
+Create a portable backup with `python3 docker/recovery.py backup backups/machineguard-release.zip`. The recovery command checks the archive and restores the saved model and release history in a new Compose project. [Backup and disaster recovery](docs/RECOVERY.md)
+
 ## Monitoring
 
 After preparing the model in Docker Compose, start the optional monitoring profile.
@@ -139,13 +141,16 @@ MachineGuard-AI/
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
 │   ├── MONITORING.md              # Prometheus setup, queries, and demo traffic
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
+│   ├── RECOVERY.md                # Backup and disaster recovery
 │   └── PROJECT_CHARTER.md         # Scope, goals, and risks
 ├── docker/
 │   ├── check_alert_delivery.py   # Verify the webhook receives firing and recovery events
 │   ├── check_operational_alert.py # Verify Prometheus alert state transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
-│   ├── release_smoke.sh          # Verify upgrade, failed startup, and rollback
+│   ├── model_state.py            # Export and restore the model volume
+│   ├── recovery.py               # Package and verify release backups
+│   ├── release_smoke.sh          # Verify upgrade, rollback, and disaster recovery
 │   ├── run_demo.py               # Verify and record release changes
 │   ├── run_demo.sh               # Start a published image by digest
 │   ├── smoke.py                  # Compare dashboard output with the live API

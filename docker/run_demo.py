@@ -40,6 +40,12 @@ def read_history(connection: sqlite3.Connection) -> tuple[Release | None, Releas
     return Release(**json.loads(current)), Release(**json.loads(previous)) if previous else None
 
 
+def initialize_history(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS releases (id INTEGER PRIMARY KEY, last_healthy TEXT, previous TEXT)"
+    )
+
+
 def write_history(
     connection: sqlite3.Connection, release: Release, current: Release | None, previous: Release | None
 ) -> None:
@@ -63,22 +69,22 @@ def image_revision(image: str) -> str:
 
 
 def launch(
-    compose: tuple[str, ...], image: str, monitoring: bool, rollback: Release | None
+    compose: tuple[str, ...], image: str, monitoring: bool, recorded_release: Release | None
 ) -> tuple[Release, tuple[str, ...], dict[str, str]]:
     revision = output("git", "rev-parse", "--verify", "HEAD")
     required_revision = image_revision(image)
     if required_revision != revision:
         raise ValueError(f"Image revision {required_revision} requires a matching Git checkout. Found {revision}.")
-    if rollback and rollback.revision != revision:
-        raise ValueError("The previous release record and image disagree on the source revision.")
+    if recorded_release and recorded_release.revision != revision:
+        raise ValueError("The release record and image disagree on the source revision.")
 
     if monitoring:
         compose += ("--profile", "monitoring")
     env = os.environ | {"MACHINEGUARD_IMAGE": image, "MACHINEGUARD_DEMO_RUN_ID": ""}
     prepare = (*compose, "run", "--rm", "--no-deps", "-T", "prepare-model", "python", "docker/prepare_model.py")
-    stage = ("--stage-run", rollback.run_id) if rollback else ("--stage",)
+    stage = ("--stage-run", recorded_release.run_id) if recorded_release else ("--stage",)
     run_id = output(*prepare, *stage, env=env)
-    if not re.fullmatch(r"[a-f0-9]{32}", run_id) or (rollback and run_id != rollback.run_id):
+    if not re.fullmatch(r"[a-f0-9]{32}", run_id) or (recorded_release and run_id != recorded_release.run_id):
         raise ValueError("Model preparation did not return the requested verified MLflow run ID.")
 
     env["MACHINEGUARD_DEMO_RUN_ID"] = run_id
@@ -101,6 +107,26 @@ def status(history: Path) -> None:
     }, indent=2))
 
 
+def project_context() -> tuple[tuple[str, ...], Path, dict]:
+    repository = Path(output("git", "rev-parse", "--show-toplevel"))
+    os.chdir(repository)
+    git_directory = Path(output("git", "rev-parse", "--absolute-git-dir"))
+    compose = ("docker", "compose", "--file", str(repository / "compose.yaml"))
+    config = json.loads(output(*compose, "config", "--format", "json"))
+    history = git_directory / "machineguard-releases" / f"{config['name']}.db"
+    return compose, history, config
+
+
+def show_release(release: Release, compose: tuple[str, ...], env: dict[str, str]) -> None:
+    print(f"Verified model run {release.run_id}")
+    print(f'Dashboard  http://{output(*compose, "port", "dashboard", "8501", env=env)}')
+    if release.monitoring:
+        for name, service, port in (
+            ("Prometheus", "prometheus", "9090"), ("Grafana", "grafana", "3000"), ("Alertmanager", "alertmanager", "9093")
+        ):
+            print(f'{name}  http://{output(*compose, "port", service, port, env=env)}')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", nargs="?", help="A registry image pinned by sha256 digest")
@@ -114,12 +140,7 @@ def main() -> None:
     if args.image and not re.fullmatch(IMAGE_REFERENCE, args.image):
         parser.error("Provide an image reference ending in a full sha256 digest.")
 
-    repository = Path(output("git", "rev-parse", "--show-toplevel"))
-    os.chdir(repository)
-    git_directory = Path(output("git", "rev-parse", "--absolute-git-dir"))
-    compose = ("docker", "compose", "--file", str(repository / "compose.yaml"))
-    project = json.loads(output(*compose, "config", "--format", "json"))["name"]
-    history = git_directory / "machineguard-releases" / f"{project}.db"
+    compose, history, _ = project_context()
     if args.status:
         status(history)
         return
@@ -127,9 +148,7 @@ def main() -> None:
     subprocess.run(("docker", "info"), stdout=subprocess.DEVNULL, check=True)
     history.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(history, timeout=300)) as connection, connection:
-        connection.execute(
-            "CREATE TABLE IF NOT EXISTS releases (id INTEGER PRIMARY KEY, last_healthy TEXT, previous TEXT)"
-        )
+        initialize_history(connection)
         connection.execute("BEGIN IMMEDIATE")
         current, previous = read_history(connection)
         target = previous if args.rollback else None
@@ -140,13 +159,7 @@ def main() -> None:
         release, compose, env = launch(compose, image, monitoring, target)
         write_history(connection, release, current, previous)
 
-    print(f"Verified model run {release.run_id}")
-    print(f'Dashboard  http://{output(*compose, "port", "dashboard", "8501", env=env)}')
-    if monitoring:
-        for name, service, port in (
-            ("Prometheus", "prometheus", "9090"), ("Grafana", "grafana", "3000"), ("Alertmanager", "alertmanager", "9093")
-        ):
-            print(f'{name}  http://{output(*compose, "port", service, port, env=env)}')
+    show_release(release, compose, env)
 
 
 if __name__ == "__main__":

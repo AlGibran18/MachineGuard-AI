@@ -62,7 +62,7 @@ jobs:
           docker image rm "$tag" >/dev/null
           MACHINEGUARD_IMAGE="$image" bash docker/smoke.sh
           printf 'image=%s\nregistry=%s\n' "$image" "$registry" >> "$GITHUB_OUTPUT"
-      - name: Verify upgrade, failed deployment, and rollback
+      - name: Verify upgrades, rollback, and disaster recovery
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
           RELEASE_TEST_REGISTRY: ${{ steps.candidate.outputs.registry }}

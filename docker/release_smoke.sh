@@ -7,16 +7,28 @@ source_checkout="$(git rev-parse --show-toplevel)"
 test_checkout="$(mktemp -d)"
 # The non-root application user needs to read this bind-mounted checkout.
 chmod 0755 "$test_checkout"
-export COMPOSE_PROJECT_NAME="machineguard-release-test-$$-$RANDOM"
+source_project="machineguard-release-test-$$-$RANDOM"
+recovery_project="$source_project-recovery"
+recovery_checkout=""
+export COMPOSE_PROJECT_NAME="$source_project"
 export MACHINEGUARD_DASHBOARD_PORT=0
 
 cleanup() {
     local status=$?
     if [[ -f "$test_checkout/compose.yaml" ]]; then
         if (( status != 0 )); then
-            docker compose --file "$test_checkout/compose.yaml" logs >&2 || true
+            docker compose --project-name "$source_project" --file "$test_checkout/compose.yaml" logs >&2 || true
         fi
-        docker compose --file "$test_checkout/compose.yaml" down --volumes || true
+        docker compose --project-name "$source_project" --file "$test_checkout/compose.yaml" down --volumes || true
+    fi
+    if [[ -n "$recovery_checkout" && -f "$recovery_checkout/compose.yaml" ]]; then
+        if (( status != 0 )); then
+            docker compose --project-name "$recovery_project" --file "$recovery_checkout/compose.yaml" logs >&2 || true
+        fi
+        docker compose --project-name "$recovery_project" --file "$recovery_checkout/compose.yaml" down --volumes || true
+    fi
+    if [[ -n "$recovery_checkout" ]]; then
+        rm -rf -- "$recovery_checkout"
     fi
     rm -rf -- "$test_checkout"
 }
@@ -50,6 +62,8 @@ prediction_a="$(snapshot)"
 history_a="$(bash docker/run_demo.sh --status)"
 
 git commit --quiet --allow-empty -m 'Exercise a second MachineGuard release'
+revision_b="$(git rev-parse HEAD)"
+git branch recovery-fixture-b "$revision_b"
 release_b="$(publish_candidate release-b)"
 bash docker/run_demo.sh "$release_b"
 prediction_b="$(snapshot)"
@@ -120,3 +134,51 @@ assert restored["last_healthy"] == history_a["last_healthy"]
 assert restored["previous"] == history_b["last_healthy"]
 PY
 printf 'Rollback restored the original digest, model run, score, and decision.\n%s\n' "$prediction_rollback"
+
+backup_archive="$test_checkout/.git/machineguard-recovery.zip"
+corrupt_archive="$test_checkout/.git/machineguard-corrupt.zip"
+python3 docker/recovery.py backup "$backup_archive"
+[[ "$(snapshot)" == "$prediction_a" ]]
+
+python3 - "$backup_archive" "$corrupt_archive" <<'PY'
+import sys
+from zipfile import ZipFile
+
+with ZipFile(sys.argv[1]) as source, ZipFile(sys.argv[2], "w") as target:
+    for name in source.namelist():
+        data = source.read(name)
+        if name == "model-state.tar.gz":
+            data += b"intentionally corrupted"
+        target.writestr(name, data)
+PY
+
+recovery_checkout="$(mktemp -d)"
+chmod 0755 "$recovery_checkout"
+git clone --quiet --no-hardlinks "$test_checkout" "$recovery_checkout"
+cd "$recovery_checkout"
+[[ "$(git rev-parse HEAD)" == "$revision_a" ]]
+export COMPOSE_PROJECT_NAME="$recovery_project"
+if failure="$(python3 docker/recovery.py restore "$corrupt_archive" 2>&1)"; then
+    echo 'Recovery accepted the damaged backup.' >&2
+    exit 1
+fi
+[[ "$failure" == *"Backup checksum mismatch"* ]]
+[[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$recovery_project")" ]]
+echo 'The corrupt backup was rejected before creating a model volume.'
+
+python3 docker/recovery.py restore "$backup_archive"
+[[ "$(bash docker/run_demo.sh --status)" == "$restored" ]]
+[[ "$(snapshot)" == "$prediction_a" ]]
+echo 'Recovery into a fresh checkout and model volume preserved the release history and prediction.'
+
+if failure="$(python3 docker/recovery.py restore "$backup_archive" 2>&1)"; then
+    echo 'Recovery accepted an existing release history.' >&2
+    exit 1
+fi
+[[ "$failure" == *"without recorded releases"* ]]
+[[ "$(snapshot)" == "$prediction_a" ]]
+
+git switch --quiet --detach "$revision_b"
+bash docker/run_demo.sh --rollback
+[[ "$(snapshot)" == "$prediction_b" ]]
+echo 'The previous release and its model were also recovered and verified.'
