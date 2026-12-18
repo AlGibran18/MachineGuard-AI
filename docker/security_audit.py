@@ -25,20 +25,23 @@ def summarize(report: dict, image_id: str) -> dict:
         for vulnerability in result.get("Vulnerabilities") or []:
             level = vulnerability["Severity"].upper()
             severity[level] += 1
-            if level == "CRITICAL" and (vulnerability.get("FixedVersion") or "").strip():
+            if level == "CRITICAL":
                 critical.append({
                     "id": vulnerability["VulnerabilityID"],
                     "package": vulnerability["PkgName"],
                     "installed_version": vulnerability["InstalledVersion"],
-                    "fixed_version": vulnerability["FixedVersion"],
+                    "fixed_version": (vulnerability.get("FixedVersion") or "").strip(),
                     "type": result["Type"],
+                    "status": vulnerability.get("Status"),
                 })
+    fixable_critical = [finding for finding in critical if finding["fixed_version"]]
     return {
         "os_packages": os_packages,
         "python_packages": python_packages,
         "findings_by_severity": dict(severity),
-        "fixable_critical": critical,
-        "passed": not critical,
+        "critical_findings": critical,
+        "fixable_critical": fixable_critical,
+        "passed": not fixable_critical,
     }
 
 
@@ -104,3 +107,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

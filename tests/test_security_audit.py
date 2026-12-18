@@ -23,7 +23,10 @@ def report_with(*vulnerabilities):
 
 def test_audit_policy_reports_all_findings_and_blocks_fixable_critical():
     high = {"Severity": "HIGH", "FixedVersion": "1.1"}
-    unfixed = {"Severity": "CRITICAL", "FixedVersion": ""}
+    unfixed = {
+        "Severity": "CRITICAL", "VulnerabilityID": "TEST-2", "PkgName": "unfixed",
+        "InstalledVersion": "2.0", "Status": "affected",
+    }
     fixable = {
         "Severity": "CRITICAL", "VulnerabilityID": "TEST-1", "PkgName": "example",
         "InstalledVersion": "1.0", "FixedVersion": "1.1",
@@ -33,8 +36,12 @@ def test_audit_policy_reports_all_findings_and_blocks_fixable_critical():
     assert report["findings_by_severity"]["CRITICAL"] == 2
     assert report["fixable_critical"] == [{
         "id": "TEST-1", "package": "example", "installed_version": "1.0",
-        "fixed_version": "1.1", "type": "python-pkg",
+        "fixed_version": "1.1", "type": "python-pkg", "status": None,
     }]
+    assert report["critical_findings"] == [{
+        "id": "TEST-2", "package": "unfixed", "installed_version": "2.0",
+        "fixed_version": "", "type": "python-pkg", "status": "affected",
+    }, *report["fixable_critical"]]
     assert report["passed"] is False
     assert AUDIT["summarize"](report_with(high, unfixed), IMAGE_ID)["passed"] is True
 
@@ -47,3 +54,4 @@ def test_audit_requires_matching_image_and_both_package_ecosystems():
     report["Results"].pop()
     with pytest.raises(ValueError, match="both OS and installed Python packages"):
         AUDIT["summarize"](report, IMAGE_ID)
+

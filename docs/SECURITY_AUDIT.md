@@ -16,10 +16,14 @@ Download the `security-candidate-<commit>` or `security-release-<commit>` artifa
 | --- | --- |
 | `vulnerabilities.json` | Trivy package inventory and reported vulnerabilities |
 | `image-sbom.cdx.json` | CycloneDX inventory derived from the same scan |
-| `summary.json` | Image ID, source revision, scanner information, component counts, severity counts, and critical findings with available fixes |
+| `summary.json` | Image ID, source revision, scanner information, component counts, severity counts, all critical findings, and the subset with available fixes |
 | `published-image.txt` | GHCR digest reference, added for a successful publication |
 
 For a fixable critical finding, check the advisory and the reported installed and fixed versions. Update the affected component and rebuild the image, then repeat the audit and regression tests before publication. The report reflects vulnerability information available to the scanner when the audit runs.
+
+## Initial base image review
+
+The initial Debian Bookworm candidate reported two critical operating system findings. Debian lists the Bookworm SQLite package as affected by [CVE-2025-7458](https://security-tracker.debian.org/tracker/CVE-2025-7458) and lists a fixed package in Trixie. For [CVE-2023-45853](https://security-tracker.debian.org/tracker/CVE-2023-45853), Debian explains that the vulnerable MiniZip code is excluded from the Bookworm zlib binary build. The application image uses Python 3.12 on Debian Trixie to address the affected SQLite package. Every candidate and release is scanned after rebuilding, and all critical findings remain visible in the audit summary regardless of fix availability.
 
 ## Local audit
 
@@ -33,3 +37,4 @@ python3 docker/security_audit.py machineguard-audit:local security-audit
 Choose a new output directory for each audit. Review `summary.json` and the detailed vulnerability report. The scanner's nonzero exit on an incomplete audit or a fixable critical finding makes the release job fail.
 
 The [Trivy image documentation](https://trivy.dev/docs/latest/target/container_image/) and [SBOM documentation](https://trivy.dev/docs/latest/supply-chain/sbom/) describe the scanner and inventory formats.
+

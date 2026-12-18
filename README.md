@@ -98,7 +98,7 @@ The launcher checks the image revision before starting Compose and reuses the se
 
 Create a portable backup with `python3 docker/recovery.py backup backups/machineguard-release.zip`. The recovery command checks the archive and restores the saved model and release history in a new Compose project. [Backup and disaster recovery](docs/RECOVERY.md)
 
-CI scans each candidate and release application image for OS and Python dependency vulnerabilities with Trivy. Its audit artifacts include a CycloneDX Software Bill of Materials (SBOM), the vulnerability report, and an image-linked summary. The release gate requires all reported critical vulnerabilities with available fixes to be resolved. [Image security audit and SBOM](docs/SECURITY_AUDIT.md)
+CI scans each candidate and release application image (Python 3.12 on Debian Trixie) for OS and Python dependency vulnerabilities with Trivy. Its audit artifacts include a CycloneDX Software Bill of Materials (SBOM), the vulnerability report, and an image-linked summary listing all critical findings. The release gate requires all reported critical vulnerabilities with available fixes to be resolved. [Image security audit and SBOM](docs/SECURITY_AUDIT.md)
 
 ## Monitoring
 
@@ -241,3 +241,4 @@ The benchmark, model verification, FastAPI service, and Streamlit dashboard are 
 ## Dataset and license
 
 [AI4I 2020 Predictive Maintenance Dataset](https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+maintenance+dataset) is distributed under CC BY 4.0. The source code is under [MIT](LICENSE). Dataset handling and attribution are documented in the [dataset guide](data/README.md).
+
