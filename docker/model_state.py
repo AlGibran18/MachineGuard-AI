@@ -1,0 +1,123 @@
+"""Stream and recover the Compose model volume with its preparation lock held."""
+
+import argparse
+import json
+import shutil
+import sqlite3
+import sys
+import tarfile
+from contextlib import closing, redirect_stdout
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
+
+from prepare_model import RUN_SELECTION, STATE, STORE, verified_run
+
+
+def verify_selection(history: dict) -> None:
+    current = history["last_healthy"]
+    if RUN_SELECTION.read_text(encoding="utf-8").strip() != current["run_id"]:
+        raise ValueError("The selected model differs from the recorded healthy release.")
+    with redirect_stdout(sys.stderr):
+        for release in (current, history["previous"]):
+            if release and not verified_run(release["revision"], release["run_id"], STORE):
+                raise ValueError(f"Unable to verify recorded run {release['run_id']}.")
+
+
+def permitted_member(member: tarfile.TarInfo) -> bool:
+    path = PurePosixPath(member.name)
+    if path.is_absolute() or ".." in path.parts or "\\" in member.name:
+        return False
+    if path.as_posix() in ("run-id", "mlruns/tracking.db"):
+        return member.isfile()
+    if path.as_posix() == "mlruns/artifacts":
+        return member.isdir()
+    if path.parts[:2] == ("mlruns", "artifacts"):
+        return member.isdir() or member.isfile()
+    return False
+
+
+def export_filter(member: tarfile.TarInfo) -> tarfile.TarInfo:
+    if not permitted_member(member):
+        raise ValueError(f"Unexpected model state entry {member.name}.")
+    return member
+
+
+def export_state(history: dict) -> None:
+    verify_selection(history)
+    with TemporaryDirectory() as directory:
+        snapshot = Path(directory) / "tracking.db"
+        with (
+            closing(sqlite3.connect(f"file:{STORE / 'tracking.db'}?mode=ro", uri=True)) as source,
+            closing(sqlite3.connect(snapshot)) as target,
+        ):
+            source.backup(target)
+        with tarfile.open(fileobj=sys.stdout.buffer, mode="w|gz") as archive:
+            archive.add(RUN_SELECTION, arcname="run-id", filter=export_filter)
+            archive.add(snapshot, arcname="mlruns/tracking.db", filter=export_filter)
+            archive.add(STORE / "artifacts", arcname="mlruns/artifacts", filter=export_filter)
+
+
+def extract_state(destination: Path) -> None:
+    seen = set()
+    with tarfile.open(fileobj=sys.stdin.buffer, mode="r|gz") as archive:
+        for member in archive:
+            path = PurePosixPath(member.name).as_posix()
+            if path in seen or not permitted_member(member):
+                raise ValueError(f"Unexpected or duplicate model state entry {member.name}.")
+            seen.add(path)
+            archive.extract(member, destination, filter="data")
+    if not {"run-id", "mlruns/tracking.db", "mlruns/artifacts"}.issubset(seen):
+        raise ValueError("The model state archive is incomplete.")
+
+
+def restore_state(history: dict, digest: str) -> None:
+    receipt = STATE / "recovery-digest"
+    if STORE.exists() or RUN_SELECTION.exists():
+        if receipt.is_file() and receipt.read_text(encoding="utf-8").strip() == digest:
+            verify_selection(history)
+            return
+        raise ValueError("Choose an empty model volume for recovery.")
+    if receipt.exists() and receipt.read_text(encoding="utf-8").strip() != digest:
+        raise ValueError("Choose an empty model volume for recovery.")
+    if {path.name for path in STATE.iterdir()} - {".machineguard-volume", "prepare.lock", receipt.name}:
+        raise ValueError("Choose an empty model volume for recovery.")
+
+    with TemporaryDirectory(dir=STATE, prefix="recovery-") as directory:
+        staging = Path(directory)
+        extract_state(staging)
+        receipt.write_text(digest + "\n", encoding="utf-8")
+        try:
+            (staging / "mlruns").rename(STORE)
+            (staging / "run-id").rename(RUN_SELECTION)
+            verify_selection(history)
+        except Exception:
+            if STORE.exists():
+                shutil.rmtree(STORE)
+            RUN_SELECTION.unlink(missing_ok=True)
+            receipt.unlink(missing_ok=True)
+            raise
+
+
+def main() -> None:
+    from fcntl import LOCK_EX, flock
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("export", "restore"))
+    parser.add_argument("history", type=json.loads)
+    parser.add_argument("--digest", required=False)
+    args = parser.parse_args()
+    with (STATE / "prepare.lock").open("a") as lock:
+        flock(lock, LOCK_EX)
+        if args.action == "export":
+            export_state(args.history)
+        else:
+            if not args.digest:
+                parser.error("Restore requires the verified archive digest.")
+            restore_state(args.history, args.digest)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, sqlite3.Error, tarfile.TarError) as error:
+        sys.exit(str(error))

@@ -1,0 +1,37 @@
+# Backup and disaster recovery
+
+The recovery command exports the Compose model volume and the two recorded healthy releases into a single ZIP archive. It includes the MLflow tracking database, model artifacts, active run selection, image digests, source revisions, and monitoring settings.
+
+## Create a backup
+
+Use a regular Git checkout with Python 3.12 and Docker Compose v2. Start a release with the [published image launcher](GHCR.md#run-a-published-image) so it has a healthy release record. Run the following command using the same Compose project name.
+
+```bash
+python3 docker/recovery.py backup backups/machineguard-release.zip
+```
+
+The command verifies the recorded model artifacts, acquires the model preparation lock, makes a consistent SQLite database snapshot, and writes a versioned manifest with SHA-256 checksums for the state archive and release history. It uses a new file name each time.
+
+Keep a copy of the ZIP outside the Codespace so it is available after the environment is replaced.
+
+## Recover in a new environment
+
+Use a checkout of the source commit recorded in the backup's `history.json` under `last_healthy.revision`. The recovery command can also be invoked by absolute path from a separate checkout containing the recovery tools when the target revision predates them. Select a new Compose project with an available dashboard port.
+
+```bash
+export COMPOSE_PROJECT_NAME=machineguard-recovered
+python3 docker/recovery.py restore backups/machineguard-release.zip
+bash docker/run_demo.sh --status
+```
+
+The command verifies both payload checksums before creating model resources. It checks the release image and source revision, imports the model files into the new volume, verifies the recorded model artifacts and starts the exact recorded healthy run. It records the recovered history only after the API reports that run and the stack is healthy. The recorded monitoring setting determines which services are started.
+
+Open the dashboard on port 8501 in the Codespaces Ports panel and keep forwarded ports private. If the source stack is running on the same Docker Engine, set `MACHINEGUARD_DASHBOARD_PORT` and the [monitoring port variables](MONITORING.md) to available ports or stop the source stack before recovery.
+
+A new environment recovers the model and release history from the backup. Prometheus time-series history and Alertmanager state start fresh. The model volume uses the usual `/state` mount so MLflow artifact URIs resolve identically after recovery.
+
+Recovery requires an empty model volume and release history. If startup fails after importing the backup, stop the target stack with `docker compose --profile monitoring down` while keeping its volumes, then retry the same archive. A successful recovery also restores the previous release for the [rollback workflow](GHCR.md#upgrade-and-rollback).
+
+## Verification
+
+The Compose CI test restores an archive into a separate checkout and model volume. It compares the release records, run ID, score, threshold, and decision with the original deployment, then exercises rollback to the recovered previous release. It also checks that a modified payload is rejected before model-volume creation and that recovery cannot replace an existing release history.
