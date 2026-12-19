@@ -2,6 +2,8 @@
 
 The recovery command exports the Compose model volume and the two recorded healthy releases into a single ZIP archive. It includes the MLflow tracking database, model artifacts, active run selection, image digests, source revisions, and monitoring settings.
 
+For registry-driven releases, the database and artifact files also contain model versions, the champion alias, and evaluation evidence. The release records include the precise deployed version and gate evidence. Backup and recovery verify these bindings for both recorded deployments.
+
 ## Create a backup
 
 Use a regular Git checkout with Python 3.12 and Docker Compose v2. Start a release with the [published image launcher](GHCR.md#run-a-published-image) so it has a healthy release record. Run the following command using the same Compose project name.

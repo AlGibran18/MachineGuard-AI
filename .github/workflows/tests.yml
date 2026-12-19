@@ -115,6 +115,10 @@ jobs:
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
         run: bash docker/smoke.sh
+      - name: Verify registry-driven deployment and rollback
+        env:
+          MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
+        run: bash docker/registry_smoke.sh
       - name: Verify upgrades, rollback, and disaster recovery
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}

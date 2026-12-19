@@ -18,6 +18,8 @@ In PowerShell, set the run ID with `$env:MACHINEGUARD_MODEL_RUN_ID = 'RUN_ID'`, 
 
 Open [the interactive OpenAPI docs](http://127.0.0.1:8000/docs), or request `GET /health`. A ready service returns `{"status":"ready","model_run_id":"RUN_ID"}`.
 
+Registry-driven deployments additionally return `model_version` as a string in both `/health` and `/predict`. The service verifies the pinned registry binding and gate evidence when loading the selected model. Use the [registry deployment guide](REGISTRY_DEPLOYMENT.md) to deploy a champion through Compose.
+
 ## Predict from one observation
 
 Send a JSON object to `POST /predict` with `Content-Type: application/json`. All six fields are required. The API accepts finite JSON numbers for continuous readings and JSON integers for speed and tool wear. Its numeric upper bounds follow the float32 range for continuous model inputs and the signed int64 range for integers.

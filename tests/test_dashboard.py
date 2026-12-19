@@ -35,7 +35,7 @@ def test_submits_readings_and_displays_the_api_decision(monkeypatch):
     def handler(request):
         calls.append(request)
         if request.url.path == "/health":
-            return httpx.Response(200, json={"status": "ready", "model_run_id": "example-run"})
+            return httpx.Response(200, json={"status": "ready", "model_run_id": "example-run", "model_version": "3"})
         assert request.url.path == "/predict"
         assert request.method == "POST"
         assert json.loads(request.content) == {
@@ -44,7 +44,7 @@ def test_submits_readings_and_displays_the_api_decision(monkeypatch):
         }
         return httpx.Response(200, json={
             "failure_probability": 0.4, "alert": True, "decision_threshold": 0.4,
-            "model_run_id": "example-run",
+            "model_run_id": "example-run", "model_version": "3",
         })
 
     app = open_dashboard(monkeypatch, handler)
@@ -55,6 +55,7 @@ def test_submits_readings_and_displays_the_api_decision(monkeypatch):
         ("Failure score", "40.0000%"), ("Alert threshold", "40.0000%"),
     ]
     assert app.code[0].value == "example-run"
+    assert "Registry model version 3" in [caption.value for caption in app.caption]
 
 
 def test_rejected_reading_replaces_the_previous_result(monkeypatch):

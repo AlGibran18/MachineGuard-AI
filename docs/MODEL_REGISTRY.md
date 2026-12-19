@@ -51,7 +51,7 @@ python -m src.model_registry rollback
 python -m src.model_registry status
 ```
 
-The command uses the recorded previous champion version and revalidates its artifact before moving the alias. Registry selection and deployment are separate operations. Use the selected version's run ID with the [explicit-run inference API](INFERENCE_API.md) when preparing a serving demo.
+The command uses the recorded previous champion version and revalidates its artifact before moving the alias. Follow the [registry-driven deployment guide](REGISTRY_DEPLOYMENT.md) to deploy the champion from the Compose model volume using the verified release image. The [explicit-run inference API](INFERENCE_API.md) is also available for local model runs.
 
 ## Inspect model versions and decisions
 
