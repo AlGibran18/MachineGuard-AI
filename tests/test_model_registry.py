@@ -30,7 +30,7 @@ def registry(tmp_path, monkeypatch):
     baseline, weak, equal = [client.create_run(experiment) for _ in range(3)]
     assessments = {
         baseline.info.run_id: assessment(baseline),
-        weak.info.run_id: assessment(weak, family="random-forest", ap=0.68, detected=35, false_alarms=19),
+        weak.info.run_id: assessment(weak, family="logistic-regression", ap=0.38, detected=21, false_alarms=20),
         equal.info.run_id: assessment(equal),
     }
     monkeypatch.setattr(model_registry, "assess_run", lambda _client, run_id, _dataset: assessments[run_id])

@@ -23,7 +23,7 @@ from src.features.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
 from src.models.artifacts import ARTIFACT_PATH, MANIFEST_TAG, ModelSnapshot, save_model_bundle
 from src.models.boosting import build_xgboost
 from src.models.evaluation import FALSE_POSITIVE_BUDGET, evaluate_predictions, threshold_within_false_positive_budget
-from src.models.forest import build_random_forest
+from src.models.logistic import build_logistic_baseline
 
 
 EXPERIMENT_NAME = "MachineGuard AI / AI4I benchmark"
@@ -103,7 +103,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Path to the original AI4I CSV")
     parser.add_argument("--store", type=Path, default=Path("mlruns"), help="Directory for local MLflow tracking")
-    parser.add_argument("--candidate", choices=("xgboost", "random-forest"), help="Record a validation-only candidate")
+    parser.add_argument("--candidate", choices=("xgboost", "logistic-regression"), help="Record a validation-only candidate")
     parser.add_argument(
         "--repository", type=Path, default=Path(__file__).resolve().parents[1],
         help="Git checkout used for lineage and benchmark evidence",
@@ -138,7 +138,7 @@ def main() -> None:
         parser.error(str(error))
 
     family = args.candidate or "xgboost"
-    model = (build_xgboost() if family == "xgboost" else build_random_forest()).fit(splits.train.X, splits.train.y)
+    model = (build_xgboost() if family == "xgboost" else build_logistic_baseline()).fit(splits.train.X, splits.train.y)
     validation_probabilities = model.predict_proba(splits.validation.X)
     threshold = FINAL_THRESHOLD
     if args.candidate:

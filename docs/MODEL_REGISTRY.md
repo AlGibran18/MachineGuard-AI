@@ -36,13 +36,13 @@ Replace the placeholders with the run ID and model version returned in JSON. You
 ### Evaluate a challenger
 
 ```bash
-python -m src.track_experiment --candidate random-forest
+python -m src.track_experiment --candidate logistic-regression
 python -m src.model_registry register --run-id CANDIDATE_RUN_ID
 python -m src.model_registry promote --version CANDIDATE_VERSION
 python -m src.model_registry status
 ```
 
-The Random Forest reference is expected to fail the gate because its validation ranking and detection counts trail the initial XGBoost model. The promotion command returns exit code 1 with a JSON rejection report. Use `--candidate xgboost` to record an independent validation-only XGBoost candidate and repeat registration and promotion. This candidate exercises an eligible, equal-performance result in CI.
+The Logistic Regression reference is expected to fail the gate because its validation ranking and detection counts trail the initial XGBoost model. Its model bundle uses the existing Skops trusted-type policy. The promotion command returns exit code 1 with a JSON rejection report. Use `--candidate xgboost` to record an independent validation-only XGBoost candidate and repeat registration and promotion. This candidate exercises an eligible, equal-performance result in CI.
 
 ### Roll back the champion
 
@@ -57,6 +57,6 @@ The command uses the recorded previous champion version and revalidates its arti
 
 Start the [local MLflow UI](EXPERIMENT_TRACKING.md#reopen-a-run) and open the registered model. The model versions show their run IDs and tags. The `machineguard.latest_gate_evidence` tag points to a JSON artifact under the corresponding run's `evidence/registry/` directory. Each gate invocation records a separate evidence file before changing the alias. Operate the local registry through the CLI to preserve its lineage, validation and serialized changes.
 
-GitHub Actions exercises bootstrap, Random Forest rejection, XGBoost promotion, and rollback on the authentic AI4I dataset. The workflow uploads the decision reports and final registry status as `model-registry-<commit>`.
+GitHub Actions exercises bootstrap, Logistic Regression rejection, XGBoost promotion, and rollback on the authentic AI4I dataset. The workflow uploads the decision reports and final registry status as `model-registry-<commit>`.
 
 See the [MLflow Model Registry documentation](https://mlflow.org/docs/latest/ml/model-registry) for model versions and aliases.

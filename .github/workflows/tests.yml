@@ -41,7 +41,7 @@ jobs:
           baseline_run="$(python -m src.track_experiment --store "$store" | jq -er '.run_id')"
           baseline="$(python -m src.model_registry --store "$store" register --run-id "$baseline_run" | jq -er '.version')"
           python -m src.model_registry --store "$store" bootstrap --version "$baseline" | tee "$evidence/bootstrap.json"
-          weak_run="$(python -m src.track_experiment --store "$store" --candidate random-forest | jq -er '.run_id')"
+          weak_run="$(python -m src.track_experiment --store "$store" --candidate logistic-regression | jq -er '.run_id')"
           weak="$(python -m src.model_registry --store "$store" register --run-id "$weak_run" | jq -er '.version')"
           if python -m src.model_registry --store "$store" promote --version "$weak" > "$evidence/rejection.json"; then
             echo 'The weaker candidate unexpectedly passed the promotion gate' >&2

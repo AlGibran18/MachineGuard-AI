@@ -68,7 +68,7 @@ The optional MLflow environment records the fixed XGBoost run in local SQLite. I
 
 ## Model registry and promotion
 
-Register verified MLflow model versions and initialize the fixed XGBoost model as `champion`. Evaluate candidates on the original validation split using Average Precision, detected failures, and the 20-false-alarm budget. Promotion records the evaluation and previous champion, and rollback re-verifies that version. CI exercises a rejected Random Forest candidate and an eligible XGBoost candidate. [Model Registry and Codespaces workflow](docs/MODEL_REGISTRY.md)
+Register verified MLflow model versions and initialize the fixed XGBoost model as `champion`. Evaluate candidates on the original validation split using Average Precision, detected failures, and the 20-false-alarm budget. Promotion records the evaluation and previous champion, and rollback re-verifies that version. CI exercises a rejected Logistic Regression candidate and an eligible XGBoost candidate. [Model Registry and Codespaces workflow](docs/MODEL_REGISTRY.md)
 
 ## Inference API
 

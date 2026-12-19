@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
 from xgboost import XGBClassifier
 
 from src.data.ai4i import BENCHMARK_DVC_MD5, BENCHMARK_SHA256, DEFAULT_DATA_PATH
@@ -52,10 +52,10 @@ def assess_run(client: MlflowClient, run_id: str, dataset: Path) -> dict:
     classifier = model.pipeline.steps[-1][1]
     if isinstance(classifier, XGBClassifier):
         family = "xgboost"
-    elif isinstance(classifier, RandomForestClassifier):
-        family = "random-forest"
+    elif isinstance(classifier, LogisticRegression):
+        family = "logistic-regression"
     else:
-        raise ValueError("The registry supports the XGBoost and Random Forest benchmark pipelines.")
+        raise ValueError("The registry supports the XGBoost and Logistic Regression benchmark pipelines.")
 
     return {
         "run_id": run_id,
