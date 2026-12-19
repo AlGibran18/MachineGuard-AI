@@ -10,7 +10,8 @@ pytest.importorskip("mlflow")
 
 from mlflow import MlflowClient
 
-from src import approve_feedback, evaluate_shadow, train_feedback, validate_feedback
+from src import approve_feedback, evaluate_shadow, staging_deployment, train_feedback, validate_feedback
+from src.api import staging as staging_api
 from src.data.ai4i import BENCHMARK_SHA256
 from src.data.feedback_snapshots import create_snapshot
 from src.export_feedback import METADATA
@@ -22,6 +23,7 @@ from src.models.deployment import ModelSelection
 from src.models.feedback_artifacts import load_feedback_candidate
 from src.models import shadow_evidence
 from src.track_experiment import tracking_uri
+from fastapi.testclient import TestClient
 
 
 class ExampleModel:
@@ -139,6 +141,7 @@ def test_registered_candidate_reverification_and_mlflow_shadow_evidence(tmp_path
     monkeypatch.setattr(shadow_evidence, "resolve_champion", lambda _: selection)
     monkeypatch.setattr(shadow_evidence, "load_serving_artifact", lambda *_: primary)
     monkeypatch.setattr(approve_feedback, "source_tags", lambda _: lineage)
+    monkeypatch.setattr(staging_deployment, "resolve_champion", lambda _: selection)
 
     with pytest.raises(ValueError, match="allow-demo"):
         evaluate_shadow.evaluate_shadow(evaluation_id, "1", snapshots, benchmark, tracking, tmp_path)
@@ -157,12 +160,49 @@ def test_registered_candidate_reverification_and_mlflow_shadow_evidence(tmp_path
     assert not client.search_registered_models(f"name = '{MODEL_NAME}'")
     assert len(client.search_model_versions(f"name = '{candidate['registry_model']}'")) == 1
 
+    with pytest.raises(ValueError, match="completed approved selection"):
+        staging_deployment.prepare_staging(tracking, snapshots, benchmark, "demo", allow_demo=True)
     event = approve_feedback.execute_decision(tracking, snapshots, benchmark, tmp_path, "demo", "approve",
                                               "real-evidence", "reviewer", "Independent cohort reviewed", report["run_id"])
     staged = approve_feedback.approval_status(tracking, "demo", snapshots, benchmark, stage=True)
     assert staged["staging_status"] == "ready_for_staging"
     assert staged["selection"]["approval_run_id"] == event["run_id"]
     assert staged["alias_version"] == "1"
+
+    prepared = staging_deployment.prepare_staging(tracking, snapshots, benchmark, "demo", allow_demo=True)
+    monkeypatch.setenv("MACHINEGUARD_STAGING_SOURCE", "demo")
+    monkeypatch.setenv("MACHINEGUARD_STAGING_ALLOW_DEMO", "1")
+    monkeypatch.setenv("MACHINEGUARD_STAGING_SELECTION", json.dumps(prepared["selection"]))
+    monkeypatch.setenv("MACHINEGUARD_STAGING_STORE", str(tracking))
+    monkeypatch.setenv("MACHINEGUARD_STAGING_SNAPSHOTS", str(snapshots))
+    monkeypatch.setenv("MACHINEGUARD_STAGING_DATA", str(benchmark))
+    with TestClient(staging_api.create_app()) as api:
+        health = api.get("/health")
+        assert health.status_code == 200 and health.json() == {"status": "ready", **prepared["identity"]}
+        response = api.post("/predict", json=prepared["probe"])
+        assert response.status_code == 200
+        assert response.json() == {**prepared["identity"], **prepared["expected"]}
+        assert api.post("/predict", json={}).status_code == 422
+        assert api.get("/predictions").status_code == 404
+        with monkeypatch.context() as patch:
+            patch.setattr(staging_deployment, "resolve_champion", lambda _: ModelSelection(selection.run_id, "5", selection.gate_evidence))
+            assert api.get("/health").status_code == 503
+        approve_feedback.execute_decision(tracking, snapshots, benchmark, tmp_path, "demo", "revoke",
+                                          "withdraw-staging", "reviewer", "Withdraw demo stage")
+        assert api.get("/health").status_code == 503
+        assert api.post("/predict", json=prepared["probe"]).status_code == 503
+        with pytest.raises(RuntimeError, match="completed approved selection"):
+            with TestClient(staging_api.create_app()):
+                pass
+        approve_feedback.execute_decision(tracking, snapshots, benchmark, tmp_path, "demo", "rollback",
+                                          "restore-staging", "reviewer", "Restore demo stage")
+        assert api.get("/health").status_code == 200
+        assert api.post("/predict", json=prepared["probe"]).json() == response.json()
+    with monkeypatch.context() as patch:
+        patch.setenv("MACHINEGUARD_STAGING_SELECTION", json.dumps({"approval_run_id": "wrong"}))
+        with pytest.raises(RuntimeError, match="pinned staging selection"):
+            with TestClient(staging_api.create_app()):
+                pass
     altered = {**report, "observations": 1}
     client.log_dict(report["run_id"], altered, "evidence/shadow-evaluation.json")
     with pytest.raises(ValueError, match="recorded shadow metrics"):

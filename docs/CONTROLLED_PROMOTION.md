@@ -27,6 +27,8 @@ python -m src.approve_feedback --source observed stage
 
 Status shows the current alias, selected proof, pending operation, journal consistency and decision history. Staging verifies the alias and approval journal, and replays the original separate cohort against the current champion. `ready_for_staging` identifies a verified approved selection for a later deployment operation. The stage command performs no serving or deployment mutation.
 
+The [approved staging deployment launcher](STAGING_DEPLOYMENT.md) consumes that verified selection and checks the separate API's readiness, identity and prediction parity before recording a healthy release.
+
 ## Revoke or restore an approval
 
 ```bash
