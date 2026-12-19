@@ -62,6 +62,16 @@ def inspect_feedback(
     min_rows: int = DEFAULT_MIN_ROWS, min_per_class: int = DEFAULT_MIN_PER_CLASS,
 ) -> tuple[dict, list[tuple]]:
     """Review the exact bytes and return canonical distinct predictor/outcome rows."""
+    report, rows, _ = inspect_feedback_cohort(content, benchmark, expected_sha256=expected_sha256,
+                                                min_rows=min_rows, min_per_class=min_per_class)
+    return report, rows
+
+
+def inspect_feedback_cohort(
+    content: bytes, benchmark: Path, *, expected_sha256: str | None = None,
+    min_rows: int = DEFAULT_MIN_ROWS, min_per_class: int = DEFAULT_MIN_PER_CLASS,
+) -> tuple[dict, list[tuple], set[str]]:
+    """Include verified prediction identities for cross-snapshot overlap checks."""
     if min_rows < 2 or min_per_class < 1:
         raise ValueError("Minimum row and class coverage must be positive, with at least two rows.")
     data, benchmark_digest = load_dataset(benchmark)
@@ -118,7 +128,7 @@ def inspect_feedback(
         "reasons": reasons,
     }
     rows = [(*inputs, label) for inputs, labels in sorted(features.items()) for label in sorted(labels)]
-    return report, rows
+    return report, rows, ids
 
 
 def main() -> None:

@@ -93,6 +93,10 @@ Run the benchmark candidate pipeline with `python -m src.retrain_candidate --ini
 
 Create a SHA-256-addressed snapshot from a qualified feedback export with `python -m src.version_feedback --feedback feedback/observed.csv`. Train a candidate with `python -m src.train_feedback --snapshot-id SNAPSHOT_SHA256 --observed-review review-001`, or use `--allow-demo` for a qualified demo snapshot. The pipeline deduplicates identical readings, uses independent stratified training, validation, and test partitions, and checks both holdouts against an alert budget and performance criteria. MLflow records the snapshot, metrics, and reloaded model verification. Eligible candidates enter source-specific candidate registries. [Feedback training guide](docs/FEEDBACK_TRAINING.md)
 
+## Champion-challenger evaluation and shadow testing
+
+Create an independent feedback export with `python -m src.export_feedback --source observed --output feedback/shadow-observed.csv --exclude-snapshot-id TRAINING_SNAPSHOT_SHA256`, then version it with `python -m src.version_feedback`. Run `python -m src.evaluate_shadow --snapshot-id EVALUATION_SNAPSHOT_SHA256 --challenger-version 1 --observed-review independent-review-001` to compare the pinned AI4I champion with a verified feedback candidate. The offline replay scores identical observations using both saved thresholds, records ranking, alert agreement and inference latency, and evaluates a quality gate. Challenger failures are isolated from the primary result. MLflow records aggregate evidence in source-specific shadow experiments. The serving champion remains controlled by the existing deployment workflow. [Shadow evaluation guide](docs/SHADOW_EVALUATION.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -147,7 +151,7 @@ MachineGuard-AI/
 ├── .dockerignore                # Allowlist for the image build context
 ├── .dvc/                        # DVC workspace and cache configuration
 ├── .github/workflows/tests.yml    # Tests, image audit, publication, and attestations
-├── .github/workflows/retraining.yml # Benchmark retraining and feedback training checks
+├── .github/workflows/retraining.yml # Benchmark retraining, feedback training, and shadow evaluation checks
 ├── .streamlit/config.toml         # Dashboard theme
 ├── Dockerfile                    # Image shared by model preparation, API, and dashboard
 ├── compose.yaml                  # Services, health checks, and model volume
@@ -165,6 +169,7 @@ MachineGuard-AI/
 │   ├── DOCKER_COMPOSE.md           # Container setup and integration checks
 │   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and model verification
 │   ├── FEEDBACK_TRAINING.md        # Feedback snapshots and candidate evaluation
+│   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
@@ -235,6 +240,7 @@ MachineGuard-AI/
 │   │   └── preprocessing.py      # Splits and fitted transformations
 │   ├── models/
 │   │   ├── artifacts.py           # MLflow model bundle and parity checks
+│   │   ├── feedback_artifacts.py  # Verify feedback candidate identity and evidence
 │   │   ├── deployment.py         # Pin the registry version and gate evidence
 │   │   ├── boosting.py            # Fixed CPU XGBoost pipeline
 │   │   ├── evaluation.py          # Cross-validation, thresholds, and metrics
@@ -250,6 +256,7 @@ MachineGuard-AI/
 │   ├── compare_tree_models.py     # CLI for the tree comparison
 │   ├── evaluate_anomalies.py      # CLI for validation alert overlap
 │   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
+│   ├── evaluate_shadow.py         # CLI for independent champion-challenger evaluation
 │   ├── export_feedback.py         # CLI for source-specific labeled feedback exports
 │   ├── explain_predictions.py     # CLI for global and individual explanations
 │   ├── monitor_drift.py           # CLI for the reproducible batch drift report

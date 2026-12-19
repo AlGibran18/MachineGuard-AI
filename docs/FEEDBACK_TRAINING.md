@@ -50,4 +50,6 @@ Tracking records model parameters, dataset checksum, source commit, split policy
 
 Eligible candidates are registered under `machineguard-feedback-demo-candidate` or `machineguard-feedback-observed-candidate`. Rejected candidates retain evaluation evidence without creating a model version. No serving alias is assigned. The AI4I benchmark promotion and deployment commands continue to use their original registry and evaluation contract. Inspect the evidence in the MLflow UI using the [local tracking guide](EXPERIMENT_TRACKING.md).
 
+Use the [champion-challenger shadow evaluator](SHADOW_EVALUATION.md) with a fresh qualified feedback snapshot to compare a registered candidate against the current AI4I champion on identical observations.
+
 The **Automated retraining** GitHub Actions workflow builds a controlled 160-row demo export using the prediction store, verifies the snapshot, trains an eligible candidate, and checks the benchmark champion and versions. It uploads aggregate JSON evidence. Unit tests also exercise conflicts, overlap, source mismatches, checksum tampering, duplicates, an inadequate model, and source-specific training controls.
