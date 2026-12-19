@@ -66,6 +66,10 @@ The original CSV is tracked by [a DVC pointer](data/raw/ai4i2020.csv.dvc). A fre
 
 The optional MLflow environment records the fixed XGBoost run in local SQLite. It keeps the fitted preprocessing and classifier together in a Skops artifact, alongside the DVC version, Git revision, model card, and frozen alert threshold. A separate Python process reloads the artifact and verifies scores and alert decisions on all 1,500 validation rows. Follow the [tracking guide](docs/EXPERIMENT_TRACKING.md) to install the locked dependencies and verify a saved run.
 
+## Model registry and promotion
+
+Register verified MLflow model versions and initialize the fixed XGBoost model as `champion`. Evaluate candidates on the original validation split using Average Precision, detected failures, and the 20-false-alarm budget. Promotion records the evaluation and previous champion, and rollback re-verifies that version. CI exercises a rejected Random Forest candidate and an eligible XGBoost candidate. [Model Registry and Codespaces workflow](docs/MODEL_REGISTRY.md)
+
 ## Inference API
 
 FastAPI loads a finished, verified MLflow model at startup and keeps the fitted pipeline in memory. `GET /health` reports readiness and the run ID. `POST /predict` validates six AI4I features and returns the failure probability, alert decision, threshold, and model run ID. Set `MACHINEGUARD_MODEL_RUN_ID` before starting Uvicorn. [Local setup and request examples](docs/INFERENCE_API.md)
@@ -146,6 +150,7 @@ MachineGuard-AI/
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
+│   ├── MODEL_REGISTRY.md         # Model versions, promotion gate, and rollback
 │   ├── MONITORING.md              # Prometheus setup, queries, and demo traffic
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   ├── RECOVERY.md                # Backup and disaster recovery
@@ -222,6 +227,7 @@ MachineGuard-AI/
 │   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
 │   ├── explain_predictions.py     # CLI for global and individual explanations
 │   ├── monitor_drift.py           # CLI for the reproducible batch drift report
+│   ├── model_registry.py         # CLI for the MLflow registry and promotion gate
 │   ├── track_experiment.py        # CLI for local MLflow tracking and model export
 │   ├── train_baseline.py          # CLI for training the baseline
 │   └── verify_model_artifact.py   # CLI for reloading a model and checking predictions
