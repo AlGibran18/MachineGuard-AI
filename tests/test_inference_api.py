@@ -18,6 +18,7 @@ from prometheus_client.parser import text_string_to_metric_families
 from src.api.app import create_app
 from src.api.schemas import PredictionRequest
 from src.data.ai4i import BENCHMARK_SHA256
+from src.model_registry import CHAMPION_ALIAS, EVIDENCE_TAG, MODEL_NAME
 from src.models.artifacts import (
     ARTIFACT_PATH,
     MANIFEST_TAG,
@@ -27,6 +28,7 @@ from src.models.artifacts import (
     verify_model_bundle,
 )
 from src.models.boosting import build_xgboost
+from src.models.deployment import ModelSelection, resolve_champion
 from src.track_experiment import tracking_uri
 
 
@@ -221,3 +223,42 @@ def test_startup_requires_verified_run(configured_model, monkeypatch):
 
     with pytest.raises(RuntimeError, match="passed model artifact verification"), TestClient(create_app()):
         pytest.fail("The API must require a verified run before serving.")
+
+
+def test_registry_deployment_pins_version_and_gate_evidence(configured_model, monkeypatch):
+    tracking, store, run_id, _, threshold = configured_model
+    run = tracking.get_run(run_id)
+    source = f"{run.info.artifact_uri.rstrip('/')}/{ARTIFACT_PATH}"
+    manifest = run.data.tags[MANIFEST_TAG]
+    tracking.create_registered_model(MODEL_NAME)
+    registered = tracking.create_model_version(MODEL_NAME, source, run_id=run_id, tags={MANIFEST_TAG: manifest})
+    version = str(registered.version)
+    evidence = "evidence/registry/" + "a" * 32 + ".json"
+    selection = ModelSelection(run_id, version, evidence)
+    report = {
+        "model": MODEL_NAME, "version": version, "decision": "eligible", "operation": "bootstrap", "evidence": evidence,
+        "candidate": {
+            "run_id": run_id, "source": source, "manifest_sha256": manifest,
+            "git_commit": run.data.tags["mlflow.source.git.commit"], "dataset_sha256": BENCHMARK_SHA256,
+            "split_seed": 42, "decision_threshold": threshold,
+        },
+    }
+    tracking.log_dict(run_id, report, evidence)
+    tracking.set_model_version_tag(MODEL_NAME, version, EVIDENCE_TAG, evidence)
+    tracking.set_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS, version)
+    assert resolve_champion(tracking) == selection
+
+    marker = store / "selected-model"
+    marker.write_text(selection.to_text(), encoding="utf-8")
+    monkeypatch.delenv("MACHINEGUARD_MODEL_RUN_ID")
+    monkeypatch.setenv("MACHINEGUARD_MODEL_SELECTION_PATH", str(marker))
+    with TestClient(create_app()) as client:
+        assert client.get("/health").json() == {"status": "ready", "model_run_id": run_id, "model_version": version}
+        tracking.delete_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS)
+        assert client.post("/predict", json=EXAMPLE).json()["model_version"] == version
+    with TestClient(create_app()) as client:
+        assert client.get("/health").json()["model_version"] == version
+
+    tracking.log_dict(run_id, {**report, "decision": "rejected"}, evidence)
+    with pytest.raises(RuntimeError, match="eligible gate evidence"), TestClient(create_app()):
+        pytest.fail("A registry deployment must reject altered gate evidence.")

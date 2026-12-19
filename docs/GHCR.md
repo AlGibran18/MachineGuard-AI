@@ -16,6 +16,8 @@ bash docker/run_demo.sh 'ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_
 
 Use `--monitoring` to include Prometheus, Grafana, and Alertmanager. The launcher checks Docker availability and compares the image's revision label with checkout `HEAD` before starting Compose. If they differ, the message identifies both revisions so you can check out the matching commit and retry. The launcher pulls a missing image by digest.
 
+Use `--champion` to resolve and deploy the verified MLflow registry version from the shared model volume. [Prepare and deploy a registry model](REGISTRY_DEPLOYMENT.md).
+
 The first start selects a verified MLflow run in the Compose model volume. Rerun the same command with the same Compose project name to resume the stack and reuse that run after checking its model artifact. A missing or incompatible selected run is replaced only after a new run passes verification. The launcher prints the selected run ID and the published service addresses once the stack is ready.
 
 The default dashboard port is `8501`. With monitoring enabled, Prometheus uses `9090`, Grafana uses `3000`, and Alertmanager uses `9093`. In Codespaces, select **Open in Browser** in the **Ports** panel and keep forwarded ports private.
@@ -44,4 +46,4 @@ bash docker/run_demo.sh --rollback
 bash docker/run_demo.sh --status
 ```
 
-CI verifies a transition between two revisions from an isolated local registry, an API health check failure, and a rollback that restores the original model run, score, and decision.
+CI verifies a transition between two revisions from an isolated local registry, an API health check failure, and a rollback that restores the original model run, score, and decision. Registry-driven deployments also track successive model runs within one image release.

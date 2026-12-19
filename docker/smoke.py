@@ -18,7 +18,8 @@ def main() -> None:
     with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10.0) as client:
         health = client.get("/health").raise_for_status().json()
         response = client.post("/predict", json=SAMPLE_READING).raise_for_status().json()
-    assert health == {"status": "ready", "model_run_id": response["model_run_id"]}
+    assert health["status"] == "ready" and health["model_run_id"] == response["model_run_id"]
+    assert health.get("model_version") == response.get("model_version")
     assert response["decision_threshold"] == 0.2691360414028168
     assert response["alert"] == (response["failure_probability"] >= response["decision_threshold"])
 
@@ -31,6 +32,8 @@ def main() -> None:
         f"{response['failure_probability']:.4%}", f"{response['decision_threshold']:.4%}",
     ]
     assert dashboard.code[0].value == response["model_run_id"]
+    if response.get("model_version") is not None:
+        assert f"Registry model version {response['model_version']}" in [caption.value for caption in dashboard.caption]
     expected = "Failure alert" if response["alert"] else "No failure alert"
     messages = dashboard.warning if response["alert"] else dashboard.success
     assert expected in [message.value for message in messages]

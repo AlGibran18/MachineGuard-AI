@@ -24,6 +24,7 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Release security audit — implemented | [Trivy vulnerability audit and CycloneDX SBOM](SECURITY_AUDIT.md) for the application image | Account for OS and Python packages, resolve critical findings with available fixes, and verify that the published digest corresponds to the audited image. |
 | Artifact provenance — implemented | [Signed build provenance and SBOM](ARTIFACT_PROVENANCE.md) for each new release image | Verify the image digest, repository, workflow, branch, commit, and exact audited SBOM from a fresh runner. Reject mismatched identity and digest policies. |
 | Model registry and promotion — implemented | [MLflow model versions, champion alias, and validation quality gate](MODEL_REGISTRY.md) | Verify candidate artifacts against the original benchmark, reject weaker candidates, promote an eligible version, and restore the previous champion. |
+| Registry-driven deployment — implemented | [Pinned registry champion selection, API model version, and deployment rollback](REGISTRY_DEPLOYMENT.md) | Deploy a verified champion, exercise an alias change and failed rollout, restore the prior healthy version, and recover the registry-backed deployment in a fresh Compose project. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 

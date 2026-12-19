@@ -19,11 +19,16 @@ with api_client as client:
     status, refresh = st.columns([3, 1], vertical_alignment="center")
     with status:
         try:
-            check_health(client)
+            health = check_health(client)
         except DashboardAPIError as error:
             st.warning(str(error))
         else:
             st.success("Prediction API ready")
+            if health.model_version is not None:
+                st.caption(f"Deployed registry model version {health.model_version}")
+            saved = st.session_state.get("last_prediction")
+            if saved and (saved.model_run_id, saved.model_version) != (health.model_run_id, health.model_version):
+                st.session_state.pop("last_prediction", None)
     with refresh:
         st.button("Refresh API status")
 
@@ -69,5 +74,7 @@ with api_client as client:
             threshold.metric("Alert threshold", f"{prediction.decision_threshold:.4%}")
             st.caption("Model run ID")
             st.code(prediction.model_run_id, language=None)
+            if prediction.model_version is not None:
+                st.caption(f"Registry model version {prediction.model_version}")
         elif not submitted:
             st.info("Submit the readings to see a prediction.")

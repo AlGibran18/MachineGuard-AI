@@ -39,8 +39,10 @@ class PredictionResponse(BaseModel):
     alert: bool
     decision_threshold: float
     model_run_id: str
+    model_version: str | None = None
 
 
 class HealthResponse(BaseModel):
     status: Literal["ready"]
     model_run_id: str
+    model_version: str | None = None

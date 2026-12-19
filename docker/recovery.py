@@ -10,7 +10,6 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
-from dataclasses import asdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
@@ -24,6 +23,7 @@ from run_demo import (
     output,
     project_context,
     read_history,
+    release_record,
     show_release,
     write_history,
 )
@@ -48,7 +48,7 @@ def parse_history(data: dict) -> tuple[Release, Release | None]:
                 and re.fullmatch(r"[a-f0-9]{32}", release.run_id)
                 and isinstance(release.monitoring, bool)
             )
-        except TypeError:
+        except (TypeError, ValueError):
             valid = False
         if not valid:
             raise ValueError("Invalid release in backup history.")
@@ -104,14 +104,21 @@ def unpack_backup(source: Path, directory: Path) -> tuple[Release, Release | Non
 
 
 def history_data(current: Release, previous: Release | None) -> dict:
-    return {"last_healthy": asdict(current), "previous": asdict(previous) if previous else None}
+    return {"last_healthy": release_record(current), "previous": release_record(previous) if previous else None}
 
 
 def model_command(compose: tuple[str, ...], action: str, current: Release, previous: Release | None) -> tuple:
     helper = Path(__file__).resolve().with_name("model_state.py")
+    mounts = ("--volume", f"{helper}:/app/docker/model_state.py:ro")
+    if current.model_version or (previous and previous.model_version):
+        source = helper.parent.parent / "src"
+        mounts += (
+            "--volume", f"{source / 'models/deployment.py'}:/app/src/models/deployment.py:ro",
+            "--volume", f"{source / 'model_registry.py'}:/app/src/model_registry.py:ro",
+        )
     return (
         *compose, "run", "--rm", "--no-deps", "-T",
-        "--volume", f"{helper}:/app/docker/model_state.py:ro",
+        *mounts,
         "prepare-model", "python", "docker/model_state.py", action, json.dumps(history_data(current, previous)),
     )
 
@@ -119,7 +126,10 @@ def model_command(compose: tuple[str, ...], action: str, current: Release, previ
 def model_environment(release: Release) -> dict[str, str]:
     if image_revision(release.image) != release.revision:
         raise ValueError("The backup release and image disagree on the source revision.")
-    return os.environ | {"MACHINEGUARD_IMAGE": release.image, "MACHINEGUARD_DEMO_RUN_ID": ""}
+    return os.environ | {
+        "MACHINEGUARD_IMAGE": release.image, "MACHINEGUARD_DEMO_RUN_ID": "",
+        "MACHINEGUARD_DEMO_MODEL_VERSION": "", "MACHINEGUARD_DEMO_GATE_EVIDENCE": "",
+    }
 
 
 def backup(destination: Path) -> None:

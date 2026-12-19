@@ -15,12 +15,24 @@ from prepare_model import RUN_SELECTION, STATE, STORE, verified_run
 
 def verify_selection(history: dict) -> None:
     current = history["last_healthy"]
-    if RUN_SELECTION.read_text(encoding="utf-8").strip() != current["run_id"]:
+    marker = RUN_SELECTION.read_text(encoding="utf-8").strip()
+    expected = current["run_id"]
+    if current.get("model_version") is not None:
+        expected = {key: current[key] for key in ("run_id", "model_version", "gate_evidence")}
+    if (json.loads(marker) if marker.startswith("{") else marker) != expected:
         raise ValueError("The selected model differs from the recorded healthy release.")
     with redirect_stdout(sys.stderr):
         for release in (current, history["previous"]):
             if release and not verified_run(release["revision"], release["run_id"], STORE):
                 raise ValueError(f"Unable to verify recorded run {release['run_id']}.")
+            if release and release.get("model_version") is not None:
+                from mlflow import MlflowClient
+                from src.models.deployment import ModelSelection, verify_registry_binding
+                from src.track_experiment import tracking_uri
+
+                selection = ModelSelection(**{key: release[key] for key in ("run_id", "model_version", "gate_evidence")})
+                client = MlflowClient(tracking_uri=tracking_uri(STORE))
+                verify_registry_binding(client, selection, client.get_run(selection.run_id))
 
 
 def permitted_member(member: tarfile.TarInfo) -> bool:
@@ -43,8 +55,9 @@ def export_filter(member: tarfile.TarInfo) -> tarfile.TarInfo:
 
 
 def export_state(history: dict) -> None:
-    verify_selection(history)
-    with TemporaryDirectory() as directory:
+    with closing(sqlite3.connect(STORE / "registry-lock.db", timeout=30)) as lock, TemporaryDirectory() as directory:
+        lock.execute("BEGIN IMMEDIATE")
+        verify_selection(history)
         snapshot = Path(directory) / "tracking.db"
         with (
             closing(sqlite3.connect(f"file:{STORE / 'tracking.db'}?mode=ro", uri=True)) as source,

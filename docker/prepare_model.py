@@ -14,6 +14,7 @@ from mlflow.exceptions import MlflowException
 from src.data.ai4i import DEFAULT_DATA_PATH
 from src.data.restore_ai4i import restore_ai4i
 from src.models.artifacts import load_serving_artifact
+from src.models.deployment import ModelSelection, resolve_champion, verify_registry_binding
 from src.track_experiment import tracking_uri
 
 
@@ -23,7 +24,7 @@ STORE = STATE / "mlruns"
 RUN_SELECTION = STATE / "run-id"
 
 
-def verified_run(checkout_revision: str, run_id: str, store: Path) -> str | None:
+def verified_run(checkout_revision: str, run_id: str, store: Path, selection: ModelSelection | None = None) -> str | None:
     if not (store / "tracking.db").is_file():
         return None
     try:
@@ -31,8 +32,10 @@ def verified_run(checkout_revision: str, run_id: str, store: Path) -> str | None
         run = client.get_run(run_id)
         if run.data.tags.get("mlflow.source.git.commit") != checkout_revision:
             return None
+        if selection is not None:
+            verify_registry_binding(client, selection, run)
         load_serving_artifact(client, run)
-    except (OSError, ValueError, KeyError, MlflowException) as error:
+    except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
         print(f"Could not verify model run {run_id}. {error}", file=sys.stderr)
         return None
     return run_id
@@ -42,11 +45,11 @@ def reusable_run(checkout_revision: str, selection: Path, store: Path) -> str | 
     if not selection.is_file():
         return None
     try:
-        run_id = selection.read_text(encoding="utf-8").strip()
-    except (OSError, ValueError) as error:
+        selected = ModelSelection.from_text(selection.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError) as error:
         print(f"Could not read the selected model run. {error}", file=sys.stderr)
         return None
-    return verified_run(checkout_revision, run_id, store)
+    return verified_run(checkout_revision, selected.run_id, store, selected)
 
 
 def prepare_run() -> str:
@@ -67,10 +70,10 @@ def prepare_run() -> str:
     return json.loads(result.stdout)["run_id"]
 
 
-def select_run(run_id: str) -> None:
+def select_run(selection: ModelSelection) -> None:
     with NamedTemporaryFile(dir=STATE, mode="w", encoding="utf-8", delete=False) as file:
         pending = Path(file.name)
-        file.write(run_id + "\n")
+        file.write(selection.to_text() + "\n")
     try:
         pending.replace(RUN_SELECTION)
     finally:
@@ -86,11 +89,15 @@ def main() -> None:
     mode.add_argument("--stage", action="store_true", help="Prepare a run without updating the active selection")
     mode.add_argument("--stage-run", metavar="RUN_ID", help="Verify the exact run from a release record")
     mode.add_argument("--activate-run", metavar="RUN_ID", help="Set the selected run after the API is healthy")
+    mode.add_argument("--stage-champion", action="store_true", help="Resolve and verify the registry champion")
+    mode.add_argument("--stage-registered", metavar="SELECTION", help="Verify an exact recorded registry selection")
+    mode.add_argument("--activate-registered", metavar="SELECTION", help="Persist the verified registry selection")
     args = parser.parse_args()
 
     image_revision = os.getenv("MACHINEGUARD_IMAGE_REVISION")
     checkout_revision = ""
-    if image_revision or args.reuse or args.stage or args.stage_run or args.activate_run:
+    registered_mode = args.stage_champion or args.stage_registered or args.activate_registered
+    if image_revision or args.reuse or args.stage or args.stage_run or args.activate_run or registered_mode:
         checkout_revision = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=WORKSPACE, text=True
         ).strip()
@@ -99,6 +106,24 @@ def main() -> None:
 
     with (STATE / "prepare.lock").open("a") as lock:
         flock(lock, LOCK_EX)
+        if registered_mode:
+            try:
+                if args.stage_champion:
+                    if not (STORE / "tracking.db").is_file():
+                        raise ValueError("Initialize the model registry in the Compose model volume first.")
+                    selection = resolve_champion(MlflowClient(tracking_uri=tracking_uri(STORE)))
+                else:
+                    selection = ModelSelection.from_text(args.stage_registered or args.activate_registered)
+                    if selection.model_version is None:
+                        raise ValueError("A registered model selection is required.")
+                if not verified_run(checkout_revision, selection.run_id, STORE, selection):
+                    raise ValueError(f"Run {selection.run_id} could not be verified for revision {checkout_revision}.")
+                if args.activate_registered:
+                    select_run(selection)
+                print(selection.to_text())
+            except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
+                sys.exit(str(error))
+            return
         exact_run = args.stage_run or args.activate_run
         if exact_run:
             run_id = verified_run(checkout_revision, exact_run, STORE)
@@ -114,7 +139,7 @@ def main() -> None:
                     print(f"Prepared verified run {run_id}", file=sys.stderr)
 
         if not (args.stage or args.stage_run):
-            select_run(run_id)
+            select_run(ModelSelection(run_id))
 
     launcher_mode = args.reuse or args.stage or args.stage_run or args.activate_run
     print(run_id if launcher_mode else f"Selected verified run {run_id}")

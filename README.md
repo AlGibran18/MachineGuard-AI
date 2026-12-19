@@ -70,6 +70,8 @@ The optional MLflow environment records the fixed XGBoost run in local SQLite. I
 
 Register verified MLflow model versions and initialize the fixed XGBoost model as `champion`. Evaluate candidates on the original validation split using Average Precision, detected failures, and the 20-false-alarm budget. Promotion records the evaluation and previous champion, and rollback re-verifies that version. CI exercises a rejected Logistic Regression candidate and an eligible XGBoost candidate. [Model Registry and Codespaces workflow](docs/MODEL_REGISTRY.md)
 
+Deploy a registry champion from the Compose model volume with `bash docker/run_demo.sh "$MACHINEGUARD_IMAGE" --champion --monitoring`. The launcher pins the model version, run ID, and eligible gate evidence, checks readiness, and records the healthy selection for rollback. The API and dashboard expose the deployed version. [Registry-driven deployment and Codespaces guide](docs/REGISTRY_DEPLOYMENT.md)
+
 ## Inference API
 
 FastAPI loads a finished, verified MLflow model at startup and keeps the fitted pipeline in memory. `GET /health` reports readiness and the run ID. `POST /predict` validates six AI4I features and returns the failure probability, alert decision, threshold, and model run ID. Set `MACHINEGUARD_MODEL_RUN_ID` before starting Uvicorn. [Local setup and request examples](docs/INFERENCE_API.md)
@@ -154,6 +156,7 @@ MachineGuard-AI/
 │   ├── MONITORING.md              # Prometheus setup, queries, and demo traffic
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   ├── RECOVERY.md                # Backup and disaster recovery
+│   ├── REGISTRY_DEPLOYMENT.md     # Registry-driven deployment and recovery
 │   ├── SECURITY_AUDIT.md          # Image vulnerabilities, SBOM, and release gate
 │   └── PROJECT_CHARTER.md         # Scope, goals, and risks
 ├── docker/
@@ -163,6 +166,7 @@ MachineGuard-AI/
 │   ├── prepare_model.py          # Verify and select the Compose model run
 │   ├── model_state.py            # Export and restore the model volume
 │   ├── recovery.py               # Package and verify release backups
+│   ├── registry_smoke.sh          # Verify registry deployments and recovery
 │   ├── release_smoke.sh          # Verify upgrade, rollback, and disaster recovery
 │   ├── run_demo.py               # Verify and record release changes
 │   ├── run_demo.sh               # Start a published image by digest
@@ -212,6 +216,7 @@ MachineGuard-AI/
 │   │   └── preprocessing.py      # Splits and fitted transformations
 │   ├── models/
 │   │   ├── artifacts.py           # MLflow model bundle and parity checks
+│   │   ├── deployment.py         # Pin the registry version and gate evidence
 │   │   ├── boosting.py            # Fixed CPU XGBoost pipeline
 │   │   ├── evaluation.py          # Cross-validation, thresholds, and metrics
 │   │   ├── explainability.py       # TreeSHAP contributions and margin checks
