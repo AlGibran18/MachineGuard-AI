@@ -45,6 +45,8 @@ The `paired-shadow-replay-v1` protocol reports Average Precision, ROC-AUC, preci
 
 An `eligible_for_review` result indicates that the specified criteria were met on this cohort. A `rejected` result identifies failed quality criteria. An `incomplete` result identifies a scoring failure or changed champion. The command produces JSON for all three results and returns exit code 1 for rejection or incompleteness. Input and artifact verification errors stop before the comparison. The evaluator makes no promotion or deployment mutation.
 
+Use the [controlled promotion workflow](CONTROLLED_PROMOTION.md) to record an explicit reviewer decision and verify an approved staging selection from eligible shadow evidence.
+
 ## Inspect evidence in MLflow
 
 Use the [tracking guide](EXPERIMENT_TRACKING.md) to open `MachineGuard AI / shadow demo` or `MachineGuard AI / shadow observed`. Each run records the pinned model identities, artifact fingerprints, training and independent evaluation snapshot IDs, review reference, metrics, latency summaries, alert agreement, and gate decision. Aggregate evidence is available at `evidence/shadow-evaluation.json` and `evidence/evaluation-snapshot.json`. Raw feedback is not included in the evidence artifacts.

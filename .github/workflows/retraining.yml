@@ -180,6 +180,45 @@ jobs:
             "$evidence/shadow-evaluation.json"
           python -m src.model_registry --store "$store" status > "$evidence/shadow-benchmark-registry.json"
           cmp "$evidence/feedback-benchmark-registry.json" "$evidence/shadow-benchmark-registry.json"
+      - name: Verify controlled feedback approval and staging
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          store="$RUNNER_TEMP/retraining-store"
+          evidence="$RUNNER_TEMP/retraining-evidence"
+          snapshots="$RUNNER_TEMP/feedback-snapshots"
+          shadow="$(jq -er '.run_id' "$evidence/shadow-evaluation.json")"
+          decision="$(jq -er '.decision' "$evidence/shadow-evaluation.json")"
+          approval() { python -m src.approve_feedback --store "$store" --snapshot-store "$snapshots" --source demo --allow-demo "$@"; }
+          review=(--reviewer ci-demo-reviewer --reason 'Controlled synthetic workflow evidence')
+          if [[ "$decision" == 'eligible_for_review' ]]; then
+            approval approve --request-id demo-approval --shadow-run-id "$shadow" "${review[@]}" > "$evidence/approval.json"
+            approval approve --request-id demo-approval --shadow-run-id "$shadow" "${review[@]}" > "$evidence/approval-retry.json"
+            cmp "$evidence/approval.json" "$evidence/approval-retry.json"
+            approval stage > "$evidence/approval-stage.json"
+            jq -e '.staging_status == "ready_for_staging" and .alias_version == "1" and .alias_consistent' "$evidence/approval-stage.json"
+            approval revoke --request-id demo-revoke "${review[@]}" > "$evidence/approval-revoke.json"
+            approval rollback --request-id demo-rollback "${review[@]}" > "$evidence/approval-rollback.json"
+            approval stage > "$evidence/approval-restored-stage.json"
+            jq -e '.staging_status == "ready_for_staging" and .alias_version == "1"' "$evidence/approval-restored-stage.json"
+            approval revoke --request-id demo-final-revoke "${review[@]}" > "$evidence/approval-final-revoke.json"
+          else
+            [[ "$decision" == 'rejected' ]]
+            if approval approve --request-id demo-blocked --shadow-run-id "$shadow" "${review[@]}" > /dev/null 2> "$evidence/approval-blocked.txt"; then
+              echo 'A rejected shadow evaluation was approved.' >&2
+              exit 1
+            else
+              [[ "$?" == 2 ]]
+              grep -F 'did not pass the independent shadow quality gate' "$evidence/approval-blocked.txt"
+            fi
+            approval reject --request-id demo-rejection --shadow-run-id "$shadow" "${review[@]}" > "$evidence/approval-rejected.json"
+            jq -e '.action == "reject" and .after == null and .proof.decision == "rejected"' "$evidence/approval-rejected.json"
+          fi
+          approval status > "$evidence/approval-status.json"
+          jq -e '.selection == null and .alias_version == null and .alias_consistent and .pending_request == null' "$evidence/approval-status.json"
+          jq '{source, alias_version, decisions: [.decisions[] | {action, request_id}]}' "$evidence/approval-status.json"
+          python -m src.model_registry --store "$store" status > "$evidence/approval-benchmark-registry.json"
+          cmp "$evidence/shadow-benchmark-registry.json" "$evidence/approval-benchmark-registry.json"
       - name: Run the requested isolated benchmark retraining
         if: github.event_name == 'workflow_dispatch'
         shell: bash
