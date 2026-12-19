@@ -1,4 +1,5 @@
 # MachineGuard AI
+### AI-Powered Predictive Maintenance & MLOps Platform
 
 **A predictive-maintenance benchmark and a reproducible path from model experiments to serving.**
 
