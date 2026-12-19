@@ -89,6 +89,10 @@ Successful predictions are stored with their unique ID, UTC timestamp, readings,
 
 Run the benchmark candidate pipeline with `python -m src.retrain_candidate --initialize-champion --request-id ai4i-review`. The command verifies the original dataset, trains and verifies a validation-only candidate, registers the model, and evaluates it against the champion. Use `--promote` for an explicitly requested eligible promotion. Repeated request IDs reuse the recorded result. A separate feedback readiness check reviews export integrity, label coverage, duplicate predictors, and benchmark overlap. GitHub Actions exercises the isolated retraining lifecycle. [Automated retraining guide](docs/AUTOMATED_RETRAINING.md)
 
+## Feedback dataset versioning and training
+
+Create a SHA-256-addressed snapshot from a qualified feedback export with `python -m src.version_feedback --feedback feedback/observed.csv`. Train a candidate with `python -m src.train_feedback --snapshot-id SNAPSHOT_SHA256 --observed-review review-001`, or use `--allow-demo` for a qualified demo snapshot. The pipeline deduplicates identical readings, uses independent stratified training, validation, and test partitions, and checks both holdouts against an alert budget and performance criteria. MLflow records the snapshot, metrics, and reloaded model verification. Eligible candidates enter source-specific candidate registries. [Feedback training guide](docs/FEEDBACK_TRAINING.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -143,7 +147,7 @@ MachineGuard-AI/
 ├── .dockerignore                # Allowlist for the image build context
 ├── .dvc/                        # DVC workspace and cache configuration
 ├── .github/workflows/tests.yml    # Tests, image audit, publication, and attestations
-├── .github/workflows/retraining.yml # Isolated benchmark retraining and promotion checks
+├── .github/workflows/retraining.yml # Benchmark retraining and feedback training checks
 ├── .streamlit/config.toml         # Dashboard theme
 ├── Dockerfile                    # Image shared by model preparation, API, and dashboard
 ├── compose.yaml                  # Services, health checks, and model volume
@@ -160,6 +164,7 @@ MachineGuard-AI/
 │   ├── DASHBOARD.md               # Local and Codespaces dashboard setup
 │   ├── DOCKER_COMPOSE.md           # Container setup and integration checks
 │   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and model verification
+│   ├── FEEDBACK_TRAINING.md        # Feedback snapshots and candidate evaluation
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
@@ -222,6 +227,7 @@ MachineGuard-AI/
 │   │   └── client.py              # FastAPI requests and error handling
 │   ├── data/
 │   │   ├── ai4i.py                # Benchmark source, path, and SHA-256
+│   │   ├── feedback_snapshots.py  # Content-addressed feedback versions
 │   │   ├── restore_ai4i.py        # Verified UCI archive restoration
 │   │   └── validation.py          # AI4I schema and integrity checks
 │   ├── features/
@@ -251,7 +257,9 @@ MachineGuard-AI/
 │   ├── model_registry.py         # CLI for the MLflow registry and promotion gate
 │   ├── track_experiment.py        # CLI for local MLflow tracking and model export
 │   ├── train_baseline.py          # CLI for training the baseline
+│   ├── train_feedback.py          # CLI for training and evaluating feedback candidates
 │   ├── validate_feedback.py       # CLI for feedback export readiness checks
+│   ├── version_feedback.py        # CLI for creating and verifying feedback snapshots
 │   └── verify_model_artifact.py   # CLI for reloading a model and checking predictions
 ├── tests/                         # Data, preprocessing, and evaluation tests
 ├── requirements.in                # Direct dependencies

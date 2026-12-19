@@ -85,6 +85,46 @@ jobs:
           jq -e '.decision == "eligible" and .champion_after == .model_version and .champion_after == "4"' "$evidence/promotion.json"
           python -m src.model_registry --store "$store" status > "$evidence/registry-status.json"
           jq -e '.champion == "4" and (.versions | length) == 4' "$evidence/registry-status.json"
+      - name: Verify versioned feedback candidate training
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          store="$RUNNER_TEMP/retraining-store"
+          evidence="$RUNNER_TEMP/retraining-evidence"
+          EVIDENCE="$evidence" python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from src.api.schemas import FeedbackRequest, PredictionRequest, PredictionResponse
+          from src.export_feedback import export_feedback
+          from src.monitoring.feedback import FeedbackStore
+
+          directory = Path(os.environ["EVIDENCE"])
+          baseline = json.loads((directory / "rejection.json").read_text())["bootstrap"]["candidate"]["run_id"]
+          database = directory.parent / "feedback-training.sqlite3"
+          store = FeedbackStore(database)
+          store.initialize()
+          for index in range(160):
+              label = index % 2
+              readings = PredictionRequest(machine_type="L", air_temperature_k=333.0, process_temperature_k=343.0,
+                                           rotational_speed_rpm=1500, torque_nm=5.0 + index / 100 + 80 * label,
+                                           tool_wear_min=5)
+              result = store.record(readings, PredictionResponse(failure_probability=0.5, alert=True,
+                                    decision_threshold=0.5, model_run_id=baseline, model_version="1"))
+              store.label(result.prediction_id, FeedbackRequest(actual_failure=label, feedback_source="demo"))
+          export = export_feedback(database, "demo", directory.parent / "feedback-training.csv")
+          (directory / "feedback-training-export.json").write_text(json.dumps(export, indent=2))
+          PY
+          snapshots="$RUNNER_TEMP/feedback-snapshots"
+          checksum="$(jq -er '.sha256' "$evidence/feedback-training-export.json")"
+          python -m src.version_feedback --feedback "$RUNNER_TEMP/feedback-training.csv" --expected-sha256 "$checksum" \
+            --snapshot-store "$snapshots" > "$evidence/feedback-snapshot.json"
+          python -m src.version_feedback --snapshot-id "$checksum" --snapshot-store "$snapshots" > "$evidence/feedback-snapshot-verified.json"
+          cmp "$evidence/feedback-snapshot.json" "$evidence/feedback-snapshot-verified.json"
+          python -m src.train_feedback --snapshot-id "$checksum" --snapshot-store "$snapshots" --store "$store" \
+            --allow-demo > "$evidence/feedback-candidate.json"
+          jq -e '.decision == "eligible" and .feedback_source == "demo" and .artifact_verification == "passed" and .model_version == "1" and (.partitions | map(.rows) | add) == 160' "$evidence/feedback-candidate.json"
+          python -m src.model_registry --store "$store" status > "$evidence/feedback-benchmark-registry.json"
+          jq -e '.champion == "4" and (.versions | length) == 4' "$evidence/feedback-benchmark-registry.json"
       - name: Run the requested isolated benchmark retraining
         if: github.event_name == 'workflow_dispatch'
         shell: bash

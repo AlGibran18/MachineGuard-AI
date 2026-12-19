@@ -52,13 +52,22 @@ def qualify_feedback(
     path: Path, benchmark: Path, *, expected_sha256: str | None = None,
     min_rows: int = DEFAULT_MIN_ROWS, min_per_class: int = DEFAULT_MIN_PER_CLASS,
 ) -> dict:
+    report, _ = inspect_feedback(path.read_bytes(), benchmark, expected_sha256=expected_sha256,
+                                 min_rows=min_rows, min_per_class=min_per_class)
+    return report
+
+
+def inspect_feedback(
+    content: bytes, benchmark: Path, *, expected_sha256: str | None = None,
+    min_rows: int = DEFAULT_MIN_ROWS, min_per_class: int = DEFAULT_MIN_PER_CLASS,
+) -> tuple[dict, list[tuple]]:
+    """Review the exact bytes and return canonical distinct predictor/outcome rows."""
     if min_rows < 2 or min_per_class < 1:
         raise ValueError("Minimum row and class coverage must be positive, with at least two rows.")
     data, benchmark_digest = load_dataset(benchmark)
     if benchmark_digest != BENCHMARK_SHA256:
         raise ValueError("Feedback review requires the original AI4I benchmark for overlap checks.")
     reference = set(data.loc[:, list(FEATURE_COLUMNS)].itertuples(index=False, name=None))
-    content = path.read_bytes()
     digest = hashlib.sha256(content).hexdigest()
     if expected_sha256 is not None and digest != expected_sha256:
         raise ValueError("The feedback export SHA-256 differs from the expected checksum.")
@@ -98,7 +107,7 @@ def qualify_feedback(
     if conflicts:
         reasons.append("Identical predictor rows have different outcomes and require review.")
 
-    return {
+    report = {
         "sha256": digest, "feedback_source": source, "observations": len(ids),
         "class_counts": {str(label): counts[label] for label in (0, 1)},
         "distinct_predictors": len(features), "duplicate_predictor_rows": len(ids) - len(features),
@@ -108,6 +117,8 @@ def qualify_feedback(
         "status": "ready_for_review" if source == "observed" and not reasons else "review_required",
         "reasons": reasons,
     }
+    rows = [(*inputs, label) for inputs, labels in sorted(features.items()) for label in sorted(labels)]
+    return report, rows
 
 
 def main() -> None:
