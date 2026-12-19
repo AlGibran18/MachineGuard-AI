@@ -65,6 +65,9 @@ fi
 address="$(compose port dashboard 8501)"
 curl --fail --silent --show-error --max-time 10 "http://$address/_stcore/health"
 first="$(compose exec -T dashboard python docker/smoke.py)"
+feedback="$(compose exec -T dashboard python docker/feedback_smoke.py record)"
+compose exec -T api python -m src.export_feedback --database /state/predictions.sqlite3 --source demo --output /tmp/feedback-smoke.csv
+compose exec -T api python -c "import csv; rows = list(csv.DictReader(open('/tmp/feedback-smoke.csv'))); assert len(rows) == 2 and {row['Machine failure'] for row in rows} == {'0', '1'}"
 if [[ "$is_digest" == true ]]; then
     api_container="$(compose ps -q api)"
     start_published_demo
@@ -94,6 +97,7 @@ if [ "$first" != "$second" ]; then
     exit 1
 fi
 printf 'Prediction and model run preserved after container recreation.\n%s\n' "$second"
+compose exec -T dashboard python docker/feedback_smoke.py verify "$feedback"
 
 compose exec -T prometheus /bin/promtool check config /etc/prometheus/prometheus.yml
 compose exec -T alertmanager /bin/amtool check-config /etc/alertmanager/alertmanager.yml

@@ -52,6 +52,7 @@ baseline="$(registry register --run-id "$baseline_run" | jq -er '.version')"
 registry bootstrap --version "$baseline"
 deploy
 prediction_a="$(snapshot)"
+feedback_a="$(compose exec -T dashboard python docker/feedback_smoke.py record)"
 history_a="$(bash docker/run_demo.sh --status)"
 jq -e --arg version "$baseline" --arg run "$baseline_run" '.model_version == $version and .model_run_id == $run' <<< "$prediction_a"
 
@@ -89,11 +90,14 @@ echo 'A failed registry rollout restored the previously healthy version.'
 
 deploy
 prediction_b="$(snapshot)"
+feedback_b="$(compose exec -T dashboard python docker/feedback_smoke.py record)"
 history_b="$(bash docker/run_demo.sh --status)"
 jq -e --arg version "$candidate" --arg run "$candidate_run" '.model_version == $version and .model_run_id == $run' <<< "$prediction_b"
 jq -e --arg old "$baseline" --arg new "$candidate" '.previous.model_version == $old and .last_healthy.model_version == $new' <<< "$history_b"
 bash docker/run_demo.sh --rollback
 [[ "$(snapshot)" == "$prediction_a" ]]
+compose exec -T dashboard python docker/feedback_smoke.py verify "$feedback_a"
+compose exec -T dashboard python docker/feedback_smoke.py verify "$feedback_b"
 registry status | jq -e --arg version "$candidate" '.champion == $version'
 echo 'Deployment rollback restored the exact version while the registry champion remained independently selected.'
 
@@ -112,6 +116,8 @@ export COMPOSE_PROJECT_NAME="$recovery_project"
 python3 docker/recovery.py restore "$backup"
 [[ "$(bash docker/run_demo.sh --status)" == "$restored_history" ]]
 [[ "$(snapshot)" == "$prediction_a" ]]
+compose exec -T dashboard python docker/feedback_smoke.py verify "$feedback_a"
+compose exec -T dashboard python docker/feedback_smoke.py verify "$feedback_b"
 bash docker/run_demo.sh --rollback
 [[ "$(snapshot)" == "$prediction_b" ]]
 echo 'Registry deployment identity and previous-version rollback survived backup and recovery.'

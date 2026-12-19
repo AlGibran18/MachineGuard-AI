@@ -238,3 +238,4 @@ mlruns/
 *.pkl
 /backups/
 /security-audit/
+/feedback/

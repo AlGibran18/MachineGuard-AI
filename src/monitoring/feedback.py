@@ -1,0 +1,159 @@
+"""Persist successful predictions and their independently supplied outcome labels."""
+
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+import numpy as np
+import pandas as pd
+
+from src.api.schemas import (
+    FeedbackRequest, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
+    QualityGroup, QualityReport,
+)
+from src.models.evaluation import evaluate_predictions
+
+
+class PredictionNotFound(LookupError):
+    pass
+
+
+class FeedbackConflict(ValueError):
+    pass
+
+
+READINGS = tuple(PredictionRequest.model_fields)
+
+
+def utc_timestamp() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def prediction_record(row: sqlite3.Row) -> PredictionRecord:
+    data = dict(row)
+    data["readings"] = {name: data.pop(name) for name in READINGS}
+    data["alert"] = bool(data["alert"])
+    return PredictionRecord.model_validate(data, strict=True)
+
+
+class FeedbackStore:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.path, timeout=30)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def initialize(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self.connect()) as connection, connection:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS predictions (
+                    prediction_id TEXT PRIMARY KEY,
+                    predicted_at TEXT NOT NULL,
+                    machine_type TEXT NOT NULL,
+                    air_temperature_k REAL NOT NULL,
+                    process_temperature_k REAL NOT NULL,
+                    rotational_speed_rpm INTEGER NOT NULL,
+                    torque_nm REAL NOT NULL,
+                    tool_wear_min INTEGER NOT NULL,
+                    failure_probability REAL NOT NULL CHECK (failure_probability BETWEEN 0 AND 1),
+                    alert INTEGER NOT NULL CHECK (alert IN (0, 1)),
+                    decision_threshold REAL NOT NULL CHECK (decision_threshold BETWEEN 0 AND 1),
+                    model_run_id TEXT NOT NULL,
+                    model_version TEXT,
+                    actual_failure INTEGER CHECK (actual_failure IN (0, 1)),
+                    feedback_source TEXT CHECK (feedback_source IN ('demo', 'observed')),
+                    feedback_at TEXT,
+                    CHECK (alert = (failure_probability >= decision_threshold)),
+                    CHECK ((actual_failure IS NULL AND feedback_source IS NULL AND feedback_at IS NULL)
+                        OR (actual_failure IS NOT NULL AND feedback_source IS NOT NULL AND feedback_at IS NOT NULL))
+                )
+            """)
+            connection.execute("CREATE INDEX IF NOT EXISTS predictions_time ON predictions(predicted_at, prediction_id)")
+
+    def record(self, readings: PredictionRequest, prediction: PredictionResponse) -> PredictionResponse:
+        result = prediction.model_copy(update={"prediction_id": uuid4().hex, "predicted_at": utc_timestamp()})
+        with closing(self.connect()) as connection, connection:
+            connection.execute("""
+                INSERT INTO predictions (
+                    prediction_id, predicted_at, machine_type, air_temperature_k, process_temperature_k,
+                    rotational_speed_rpm, torque_nm, tool_wear_min, failure_probability, alert,
+                    decision_threshold, model_run_id, model_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                result.prediction_id, result.predicted_at, *(getattr(readings, name) for name in READINGS),
+                result.failure_probability, int(result.alert), result.decision_threshold, result.model_run_id,
+                result.model_version,
+            ))
+        return result
+
+    def history(self, limit: int, offset: int) -> PredictionHistory:
+        with closing(self.connect()) as connection, connection:
+            connection.execute("BEGIN")
+            total = connection.execute("SELECT COUNT(*) FROM predictions").fetchone()[0]
+            rows = connection.execute(
+                "SELECT * FROM predictions ORDER BY predicted_at DESC, prediction_id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+        return PredictionHistory(total=total, limit=limit, offset=offset, items=[prediction_record(row) for row in rows])
+
+    def label(self, prediction_id: str, feedback: FeedbackRequest) -> PredictionRecord:
+        with closing(self.connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT * FROM predictions WHERE prediction_id = ?", (prediction_id,)).fetchone()
+            if row is None:
+                raise PredictionNotFound("Prediction ID was not found.")
+            if row["actual_failure"] is not None:
+                if (row["actual_failure"], row["feedback_source"]) != (feedback.actual_failure, feedback.feedback_source):
+                    raise FeedbackConflict("A different outcome has already been recorded for this prediction.")
+                return prediction_record(row)
+            connection.execute("""
+                UPDATE predictions SET actual_failure = ?, feedback_source = ?, feedback_at = ?
+                WHERE prediction_id = ?
+            """, (feedback.actual_failure, feedback.feedback_source, utc_timestamp(), prediction_id))
+            row = connection.execute("SELECT * FROM predictions WHERE prediction_id = ?", (prediction_id,)).fetchone()
+        return prediction_record(row)
+
+    def labeled(self, source: str) -> list[PredictionRecord]:
+        with closing(self.connect()) as connection:
+            rows = connection.execute("""
+                SELECT * FROM predictions WHERE actual_failure IS NOT NULL AND feedback_source = ?
+                ORDER BY predicted_at, prediction_id
+            """, (source,)).fetchall()
+        return [prediction_record(row) for row in rows]
+
+    def quality(self) -> QualityReport:
+        with closing(self.connect()) as connection, connection:
+            connection.execute("BEGIN")
+            total = connection.execute("SELECT COUNT(*) FROM predictions").fetchone()[0]
+            rows = connection.execute("SELECT * FROM predictions WHERE actual_failure IS NOT NULL ORDER BY predicted_at, prediction_id").fetchall()
+        groups = {}
+        for row in rows:
+            key = (row["model_run_id"], row["model_version"], row["feedback_source"], row["decision_threshold"])
+            groups.setdefault(key, []).append(row)
+
+        evaluations = []
+        for (run_id, version, source, threshold), records in groups.items():
+            labels = pd.Series([row["actual_failure"] for row in records], dtype=int)
+            probabilities = np.array([row["failure_probability"] for row in records], dtype=float)
+            if labels.nunique() == 2:
+                metrics = evaluate_predictions(labels, probabilities, threshold=threshold)
+                status = "evaluated"
+            else:
+                metrics = {"average_precision": None, "roc_auc": None, "precision": None, "recall": None, "f1": None}
+                for name, actual, alert in (
+                    ("true_negatives", 0, False), ("false_positives", 0, True),
+                    ("false_negatives", 1, False), ("true_positives", 1, True),
+                ):
+                    metrics[name] = sum(row["actual_failure"] == actual and bool(row["alert"]) == alert for row in records)
+                status = "insufficient_classes"
+            evaluations.append(QualityGroup(
+                model_run_id=run_id, model_version=version, feedback_source=source, decision_threshold=threshold,
+                observations=len(records), failures=int(labels.sum()), status=status, metrics=metrics,
+            ))
+        return QualityReport(total_predictions=total, labeled_predictions=len(rows), unlabeled_predictions=total-len(rows), groups=evaluations)

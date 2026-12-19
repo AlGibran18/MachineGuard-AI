@@ -24,6 +24,8 @@ The dashboard contacts `http://127.0.0.1:8000` by default. Set `MACHINEGUARD_API
 
 For a registry-backed release, the readiness panel and prediction result display the deployed model version. Refreshing the API status clears a saved prediction when its model run or registry version differs from the current service. [Deploy the registry champion](REGISTRY_DEPLOYMENT.md).
 
+Use **Load or refresh prediction history** to view recent stored predictions, select an unlabeled prediction, and submit its actual condition and feedback source. The quality table groups labeled outcomes by model version and source. [Prediction feedback and quality](PREDICTION_FEEDBACK.md).
+
 ## Run in Codespaces
 
 Use the same two-terminal setup inside the codespace. Start FastAPI on port `8000`, then start Streamlit in headless mode on port `8501`.

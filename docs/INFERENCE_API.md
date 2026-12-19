@@ -53,11 +53,15 @@ curl -sS http://127.0.0.1:8000/predict \
   "failure_probability": 0.2691360414028168,
   "alert": true,
   "decision_threshold": 0.2691360414028168,
-  "model_run_id": "RUN_ID"
+  "model_run_id": "RUN_ID",
+  "prediction_id": "PREDICTION_ID",
+  "predicted_at": "2026-01-01T00:00:00.000000+00:00"
 }
 ```
 
 An alert is raised when the returned probability meets or exceeds the model's threshold. Invalid JSON or readings return HTTP `422` with field-level error details. [Input units and feature definitions](DATA_DICTIONARY.md) · [XGBoost benchmark and interpretation](../reports/XGBOOST_MODEL_CARD.md)
+
+Successful predictions receive a persisted prediction ID. Use `GET /predictions` for paginated history, `POST /predictions/{prediction_id}/feedback` for outcome feedback, and `GET /feedback/quality` for labeled model evaluation. [Feedback API and export guide](PREDICTION_FEEDBACK.md)
 
 ## Verification
 

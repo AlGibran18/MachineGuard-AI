@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 
 import httpx
@@ -20,6 +21,8 @@ def main() -> None:
         response = client.post("/predict", json=SAMPLE_READING).raise_for_status().json()
     assert health["status"] == "ready" and health["model_run_id"] == response["model_run_id"]
     assert health.get("model_version") == response.get("model_version")
+    assert re.fullmatch(r"[a-f0-9]{32}", response["prediction_id"])
+    assert response["predicted_at"].endswith("+00:00")
     assert response["decision_threshold"] == 0.2691360414028168
     assert response["alert"] == (response["failure_probability"] >= response["decision_threshold"])
 
@@ -37,7 +40,7 @@ def main() -> None:
     expected = "Failure alert" if response["alert"] else "No failure alert"
     messages = dashboard.warning if response["alert"] else dashboard.success
     assert expected in [message.value for message in messages]
-    print(json.dumps(response, sort_keys=True))
+    print(json.dumps({key: value for key, value in response.items() if key not in ("prediction_id", "predicted_at")}, sort_keys=True))
 
 
 if __name__ == "__main__":

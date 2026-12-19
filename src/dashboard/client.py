@@ -4,7 +4,7 @@ import os
 
 import httpx
 
-from src.api.schemas import HealthResponse, PredictionResponse
+from src.api.schemas import FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, PredictionResponse, QualityReport
 
 
 FIELD_LABELS = {
@@ -77,3 +77,32 @@ def predict(client: httpx.Client, readings: dict[str, str | int | float]) -> Pre
         raise DashboardAPIError(f"The prediction API returned HTTP {response.status_code}. Try again.") from error
     except ValueError as error:
         raise DashboardAPIError("The prediction API returned an unexpected response.") from error
+
+
+def prediction_history(client: httpx.Client, limit: int, offset: int) -> PredictionHistory:
+    try:
+        response = client.get("/predictions", params={"limit": limit, "offset": offset}).raise_for_status()
+        return PredictionHistory.model_validate(response.json(), strict=True)
+    except (httpx.HTTPError, ValueError) as error:
+        raise DashboardAPIError("Prediction history is unavailable. Refresh and try again.") from error
+
+
+def quality_report(client: httpx.Client) -> QualityReport:
+    try:
+        response = client.get("/feedback/quality").raise_for_status()
+        return QualityReport.model_validate(response.json(), strict=True)
+    except (httpx.HTTPError, ValueError) as error:
+        raise DashboardAPIError("Feedback quality results are unavailable. Refresh and try again.") from error
+
+
+def submit_feedback(client: httpx.Client, prediction_id: str, feedback: FeedbackRequest) -> PredictionRecord:
+    try:
+        response = client.post(f"/predictions/{prediction_id}/feedback", json=feedback.model_dump())
+        if response.status_code == 409:
+            raise DashboardAPIError("A different outcome is already recorded for this prediction. Refresh the history.")
+        if response.status_code == 404:
+            raise DashboardAPIError("This prediction was not found. Refresh the history.")
+        response.raise_for_status()
+        return PredictionRecord.model_validate(response.json(), strict=True)
+    except (httpx.HTTPError, ValueError) as error:
+        raise DashboardAPIError("Could not save the feedback. Try again.") from error
