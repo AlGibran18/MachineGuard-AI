@@ -99,53 +99,47 @@ def source_tags(repository: Path) -> dict[str, str]:
     return {"mlflow.source.git.commit": commit, "source.git_dirty": str(bool(changes)).lower()}
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Path to the original AI4I CSV")
-    parser.add_argument("--store", type=Path, default=Path("mlruns"), help="Directory for local MLflow tracking")
-    parser.add_argument("--candidate", choices=("xgboost", "logistic-regression"), help="Record a validation-only candidate")
-    parser.add_argument(
-        "--repository", type=Path, default=Path(__file__).resolve().parents[1],
-        help="Git checkout used for lineage and benchmark evidence",
-    )
-    args = parser.parse_args()
-
-    repository = args.repository.resolve()
+def train_benchmark(
+    data_path: Path, store: Path, repository: Path, candidate: str | None = None,
+    *, extra_tags: dict[str, str] | None = None,
+) -> str:
+    """Train and verify the fixed benchmark or a validation-only model candidate."""
+    if candidate not in (None, "xgboost", "logistic-regression"):
+        raise ValueError("Unsupported candidate model family.")
+    repository = repository.resolve()
     pointer_path = repository / DVC_POINTER
-    try:
-        data, dataset_sha256 = load_dataset(args.data)
-        if dataset_sha256 != BENCHMARK_SHA256:
-            raise ValueError("The CSV SHA-256 differs from the original benchmark. Restore the UCI source file.")
-        pointer = yaml.safe_load(pointer_path.read_text(encoding="utf-8"))
-        outputs = pointer.get("outs", []) if isinstance(pointer, dict) else []
-        if not isinstance(outputs, list) or len(outputs) != 1 or not isinstance(outputs[0], dict):
-            raise ValueError("The AI4I DVC pointer must describe one dataset.")
-        output = outputs[0]
-        if (
-            output.get("hash") != "md5"
-            or output.get("md5") != BENCHMARK_DVC_MD5
-            or output.get("path") != DEFAULT_DATA_PATH.name
-        ):
-            raise ValueError("The DVC pointer differs from the evaluated AI4I dataset.")
-        tags = {
-            **source_tags(repository),
-            "dataset.dvc_pointer": DVC_POINTER.as_posix(),
-            "dataset.dvc_md5": BENCHMARK_DVC_MD5,
-            "threshold.source": "validation",
-        }
-        splits = split_dataset(data)
-    except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError) as error:
-        parser.error(str(error))
+    data, dataset_sha256 = load_dataset(data_path)
+    if dataset_sha256 != BENCHMARK_SHA256:
+        raise ValueError("The CSV SHA-256 differs from the original benchmark. Restore the UCI source file.")
+    pointer = yaml.safe_load(pointer_path.read_text(encoding="utf-8"))
+    outputs = pointer.get("outs", []) if isinstance(pointer, dict) else []
+    if not isinstance(outputs, list) or len(outputs) != 1 or not isinstance(outputs[0], dict):
+        raise ValueError("The AI4I DVC pointer must describe one dataset.")
+    output = outputs[0]
+    if (
+        output.get("hash") != "md5"
+        or output.get("md5") != BENCHMARK_DVC_MD5
+        or output.get("path") != DEFAULT_DATA_PATH.name
+    ):
+        raise ValueError("The DVC pointer differs from the evaluated AI4I dataset.")
+    tags = {
+        **(extra_tags or {}),
+        **source_tags(repository),
+        "dataset.dvc_pointer": DVC_POINTER.as_posix(),
+        "dataset.dvc_md5": BENCHMARK_DVC_MD5,
+        "threshold.source": "validation",
+    }
+    splits = split_dataset(data)
 
-    family = args.candidate or "xgboost"
+    family = candidate or "xgboost"
     model = (build_xgboost() if family == "xgboost" else build_logistic_baseline()).fit(splits.train.X, splits.train.y)
     validation_probabilities = model.predict_proba(splits.validation.X)
     threshold = FINAL_THRESHOLD
-    if args.candidate:
+    if candidate:
         threshold = threshold_within_false_positive_budget(
             splits.validation.y, validation_probabilities[:, 1], budget=FALSE_POSITIVE_BUDGET
         )
-    tags.update({"model.family": family, "evaluation.scope": "validation" if args.candidate else "fixed-benchmark"})
+    tags.update({"model.family": family, "evaluation.scope": "validation" if candidate else "fixed-benchmark"})
     params = {
         key: value for key, value in model.steps[-1][1].get_params().items()
         if value is not None
@@ -162,7 +156,7 @@ def main() -> None:
     })
     metrics = {}
     evaluations = [("validation", splits.validation, validation_probabilities)]
-    if not args.candidate:
+    if not candidate:
         evaluations.append(("test", splits.test, model.predict_proba(splits.test.X)))
     for name, partition, probabilities in evaluations:
         scores = probabilities[:, 1]
@@ -171,14 +165,27 @@ def main() -> None:
         metrics[f"{name}_observations"] = len(partition.y)
         metrics[f"{name}_failures"] = int(partition.y.sum())
 
+    return record_run(
+        store, params, metrics, tags,
+        (pointer_path,) if candidate else (pointer_path, repository / MODEL_CARD),
+        snapshot=ModelSnapshot(model, splits.validation.X, validation_probabilities, data_path),
+        run_name=f"{family}-candidate" if candidate else "xgboost-fixed-threshold",
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Path to the original AI4I CSV")
+    parser.add_argument("--store", type=Path, default=Path("mlruns"), help="Directory for local MLflow tracking")
+    parser.add_argument("--candidate", choices=("xgboost", "logistic-regression"), help="Record a validation-only candidate")
+    parser.add_argument(
+        "--repository", type=Path, default=Path(__file__).resolve().parents[1],
+        help="Git checkout used for lineage and benchmark evidence",
+    )
+    args = parser.parse_args()
     try:
-        run_id = record_run(
-            args.store, params, metrics, tags,
-            (pointer_path,) if args.candidate else (pointer_path, repository / MODEL_CARD),
-            snapshot=ModelSnapshot(model, splits.validation.X, validation_probabilities, args.data),
-            run_name=f"{family}-candidate" if args.candidate else "xgboost-fixed-threshold",
-        )
-    except (OSError, ValueError, MlflowException) as error:
+        run_id = train_benchmark(args.data, args.store, args.repository, args.candidate)
+    except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError, MlflowException) as error:
         parser.error(str(error))
     print(json.dumps({"run_id": run_id, "tracking_uri": tracking_uri(args.store)}, indent=2))
 

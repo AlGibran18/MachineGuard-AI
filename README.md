@@ -85,6 +85,10 @@ The Streamlit dashboard sends one AI4I observation to FastAPI and displays the s
 
 Successful predictions are stored with their unique ID, UTC timestamp, readings, score, alert threshold, and model identity in persistent SQLite. The dashboard provides paginated history and outcome feedback. Quality reports use labeled observations grouped by model and feedback source, with source-specific CSV exports and SHA-256 checksums for future candidate training. [Prediction history and feedback guide](docs/PREDICTION_FEEDBACK.md)
 
+## Automated retraining
+
+Run the benchmark candidate pipeline with `python -m src.retrain_candidate --initialize-champion --request-id ai4i-review`. The command verifies the original dataset, trains and verifies a validation-only candidate, registers the model, and evaluates it against the champion. Use `--promote` for an explicitly requested eligible promotion. Repeated request IDs reuse the recorded result. A separate feedback readiness check reviews export integrity, label coverage, duplicate predictors, and benchmark overlap. GitHub Actions exercises the isolated retraining lifecycle. [Automated retraining guide](docs/AUTOMATED_RETRAINING.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -139,6 +143,7 @@ MachineGuard-AI/
 ├── .dockerignore                # Allowlist for the image build context
 ├── .dvc/                        # DVC workspace and cache configuration
 ├── .github/workflows/tests.yml    # Tests, image audit, publication, and attestations
+├── .github/workflows/retraining.yml # Isolated benchmark retraining and promotion checks
 ├── .streamlit/config.toml         # Dashboard theme
 ├── Dockerfile                    # Image shared by model preparation, API, and dashboard
 ├── compose.yaml                  # Services, health checks, and model volume
@@ -150,6 +155,7 @@ MachineGuard-AI/
 ├── docs/
 │   ├── ARCHITECTURE.md            # Implemented pipeline and target runtime
 │   ├── ARTIFACT_PROVENANCE.md     # Signed provenance and SBOM verification
+│   ├── AUTOMATED_RETRAINING.md    # Repeatable candidate training and feedback review
 │   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
 │   ├── DASHBOARD.md               # Local and Codespaces dashboard setup
 │   ├── DOCKER_COMPOSE.md           # Container setup and integration checks
@@ -241,9 +247,11 @@ MachineGuard-AI/
 │   ├── export_feedback.py         # CLI for source-specific labeled feedback exports
 │   ├── explain_predictions.py     # CLI for global and individual explanations
 │   ├── monitor_drift.py           # CLI for the reproducible batch drift report
+│   ├── retrain_candidate.py       # CLI for verified candidate retraining and evaluation
 │   ├── model_registry.py         # CLI for the MLflow registry and promotion gate
 │   ├── track_experiment.py        # CLI for local MLflow tracking and model export
 │   ├── train_baseline.py          # CLI for training the baseline
+│   ├── validate_feedback.py       # CLI for feedback export readiness checks
 │   └── verify_model_artifact.py   # CLI for reloading a model and checking predictions
 ├── tests/                         # Data, preprocessing, and evaluation tests
 ├── requirements.in                # Direct dependencies
