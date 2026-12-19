@@ -1,0 +1,112 @@
+name: Automated retraining
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Candidate classifier for the isolated benchmark run
+        required: true
+        type: choice
+        options: [xgboost, logistic-regression]
+        default: xgboost
+      promote:
+        description: Promote an eligible model in the isolated runner registry
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  retraining:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-mlflow.txt
+      - name: Install locked dependencies and restore AI4I
+        run: |
+          python -m pip install -r requirements.txt -r requirements-mlflow.txt
+          python -m pip check
+          python -m src.data.restore_ai4i
+          mkdir -p "$RUNNER_TEMP/retraining-evidence"
+      - name: Verify the retraining lifecycle
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          store="$RUNNER_TEMP/retraining-store"
+          evidence="$RUNNER_TEMP/retraining-evidence"
+          pipeline() { python -m src.retrain_candidate --store "$store" "$@"; }
+          if pipeline --candidate logistic-regression --request-id weak --initialize-champion --promote > "$evidence/rejection.json"; then
+            echo 'The weaker candidate unexpectedly passed the gate.' >&2
+            exit 1
+          else
+            [[ "$?" == 1 ]]
+          fi
+          jq -e '.decision == "rejected" and .champion_after == "1"' "$evidence/rejection.json"
+          EVIDENCE="$evidence" python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from src.api.schemas import FeedbackRequest, PredictionRequest, PredictionResponse
+          from src.export_feedback import export_feedback
+          from src.monitoring.feedback import FeedbackStore
+
+          directory = Path(os.environ["EVIDENCE"])
+          baseline = json.loads((directory / "rejection.json").read_text())["bootstrap"]["candidate"]["run_id"]
+          scratch = directory.parent / "demo-feedback.sqlite3"
+          store = FeedbackStore(scratch)
+          store.initialize()
+          for label in (0, 1):
+              readings = PredictionRequest(machine_type="L", air_temperature_k=300.0, process_temperature_k=310.0,
+                                           rotational_speed_rpm=1500, torque_nm=20.0+label, tool_wear_min=5)
+              result = store.record(readings, PredictionResponse(failure_probability=0.5, alert=True,
+                                    decision_threshold=0.5, model_run_id=baseline, model_version="1"))
+              store.label(result.prediction_id, FeedbackRequest(actual_failure=label, feedback_source="demo"))
+          export = export_feedback(scratch, "demo", directory.parent / "demo-feedback.csv")
+          (directory / "feedback-export.json").write_text(json.dumps(export, indent=2))
+          PY
+          feedback="$RUNNER_TEMP/demo-feedback.csv"
+          checksum="$(jq -er '.sha256' "$evidence/feedback-export.json")"
+          pipeline --candidate xgboost --request-id evaluate --feedback "$feedback" --feedback-sha256 "$checksum" > "$evidence/evaluation.json"
+          jq -e '.decision == "eligible" and .champion_after == "1" and .feedback_readiness.status == "review_required" and .feedback_readiness.feedback_source == "demo" and .training_source == "verified-ai4i-benchmark"' "$evidence/evaluation.json"
+          pipeline --candidate xgboost --request-id evaluate --feedback "$feedback" --feedback-sha256 "$checksum" > "$evidence/retry.json"
+          cmp "$evidence/evaluation.json" "$evidence/retry.json"
+          pipeline --candidate xgboost --request-id promote --promote > "$evidence/promotion.json"
+          jq -e '.decision == "eligible" and .champion_after == .model_version and .champion_after == "4"' "$evidence/promotion.json"
+          python -m src.model_registry --store "$store" status > "$evidence/registry-status.json"
+          jq -e '.champion == "4" and (.versions | length) == 4' "$evidence/registry-status.json"
+      - name: Run the requested isolated benchmark retraining
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          PROMOTE_REQUESTED: ${{ inputs.promote }}
+        run: |
+          store="$RUNNER_TEMP/retraining-store"
+          evidence="$RUNNER_TEMP/retraining-evidence"
+          args=(--store "$store" --candidate "$CANDIDATE" --request-id "dispatch-$GITHUB_RUN_ID" --initialize-champion)
+          if [[ "$PROMOTE_REQUESTED" == 'true' ]]; then args+=(--promote); fi
+          if python -m src.retrain_candidate "${args[@]}" > "$evidence/result.json"; then
+            jq -e '.decision == "eligible"' "$evidence/result.json"
+          else
+            [[ "$?" == 1 ]]
+            jq -e '.decision == "rejected"' "$evidence/result.json"
+          fi
+          jq '{request_id, decision, model_version, champion_before, champion_after}' "$evidence/result.json"
+      - name: Upload retraining evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: retraining-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/retraining-evidence/
+          if-no-files-found: warn

@@ -44,6 +44,8 @@ python -m src.model_registry status
 
 The Logistic Regression reference is expected to fail the gate because its validation ranking and detection counts trail the initial XGBoost model. Its model bundle uses the existing Skops trusted-type policy. The promotion command returns exit code 1 with a JSON rejection report. Use `--candidate xgboost` to record an independent validation-only XGBoost candidate and repeat registration and promotion. This candidate exercises an eligible, equal-performance result in CI.
 
+Use `python -m src.model_registry evaluate --version CANDIDATE_VERSION` to record the same quality-gate evidence while keeping the selected champion. The [automated retraining pipeline](AUTOMATED_RETRAINING.md) coordinates training, registration, evaluation, and optional explicit promotion.
+
 ### Roll back the champion
 
 ```bash

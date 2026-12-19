@@ -59,3 +59,5 @@ Open the [local tracking UI](http://127.0.0.1:5000), or open port 5000 from the 
 The expected reference is validation AP 0.7602 and final test AP 0.7510, with 37 test detections and 14 false alarms. The [model card](../reports/XGBOOST_MODEL_CARD.md#final-test-results) documents the benchmark's limits.
 
 Use `python -m src.track_experiment --candidate logistic-regression` or `--candidate xgboost` to record validation-only challenger runs for [model registration and promotion](MODEL_REGISTRY.md). Candidate runs save verified artifacts and use the validation-selected threshold under the false-alarm budget.
+
+The [automated retraining pipeline](AUTOMATED_RETRAINING.md) also records request IDs, configurations, candidate versions, and gate results in the same MLflow store.

@@ -52,4 +52,6 @@ docker compose cp api:/tmp/machineguard-feedback.csv feedback/demo.csv
 
 Choose a fresh output path for each export. Use `--source observed` for separately recorded outcomes. The exported rows preserve the model and label provenance needed for later data review and retraining. Keep the application and feedback exports within the private demo environment; the project uses private Codespaces port forwarding.
 
+Review an export using `python -m src.validate_feedback --feedback feedback/observed.csv`. The [automated retraining guide](AUTOMATED_RETRAINING.md) explains the readiness checks and current benchmark training scope.
+
 The [backup and recovery workflow](RECOVERY.md) includes a consistent SQLite snapshot of prediction history when it exists. CI tests logging, idempotent feedback, conflicting labels, quality results, source-specific CSV export, service recreation, registry deployment changes, rollback, and backup recovery.

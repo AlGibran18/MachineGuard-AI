@@ -159,6 +159,9 @@ class ModelRegistry:
         return {**report, "champion": number}
 
     def promote(self, number: str) -> dict:
+        return self.evaluate(number, promote=True)
+
+    def evaluate(self, number: str, *, promote: bool = False) -> dict:
         current = self.champion_version()
         if current is None:
             raise ValueError("Initialize the champion before promoting candidates.")
@@ -168,14 +171,14 @@ class ModelRegistry:
         _, champion = self.checked_version(current)
         failures = promotion_failures(candidate, champion)
         report = self.record_gate(number, {
-            "operation": "promotion", "decision": "rejected" if failures else "eligible",
+            "operation": "promotion" if promote else "evaluation", "decision": "rejected" if failures else "eligible",
             "candidate": candidate, "compared_with": current, "champion_assessment": champion,
             "reasons": failures,
         })
-        if not failures:
+        if promote and not failures:
             self.client.set_model_version_tag(MODEL_NAME, number, PREVIOUS_TAG, current)
             self.client.set_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS, number)
-        return {**report, "champion": current if failures else number}
+        return {**report, "champion": number if promote and not failures else current}
 
     def rollback(self) -> dict:
         current = self.champion_version()
@@ -210,7 +213,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Original AI4I CSV")
     subcommands = parser.add_subparsers(dest="operation", required=True)
     subcommands.add_parser("register", help="Register a verified model run").add_argument("--run-id", required=True)
-    for operation in ("bootstrap", "promote"):
+    for operation in ("bootstrap", "evaluate", "promote"):
         subcommands.add_parser(operation).add_argument("--version", required=True)
     subcommands.add_parser("rollback", help="Restore the recorded previous champion")
     subcommands.add_parser("status", help="List registered versions and the current champion")
@@ -221,7 +224,7 @@ def main() -> None:
             registry = ModelRegistry(MlflowClient(tracking_uri=tracking_uri(args.store)), args.data)
             if args.operation == "register":
                 result = registry.register(args.run_id)
-            elif args.operation in ("bootstrap", "promote"):
+            elif args.operation in ("bootstrap", "evaluate", "promote"):
                 result = getattr(registry, args.operation)(args.version)
             else:
                 result = getattr(registry, args.operation)()
