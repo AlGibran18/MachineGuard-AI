@@ -30,6 +30,40 @@ jobs:
           python -m pip check
       - name: Run tests
         run: python -m pytest -q
+      - name: Exercise the model registry against AI4I
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          store="$RUNNER_TEMP/model-registry"
+          evidence="$RUNNER_TEMP/registry-evidence"
+          mkdir -p "$evidence"
+          python -m src.data.restore_ai4i
+          baseline_run="$(python -m src.track_experiment --store "$store" | jq -er '.run_id')"
+          baseline="$(python -m src.model_registry --store "$store" register --run-id "$baseline_run" | jq -er '.version')"
+          python -m src.model_registry --store "$store" bootstrap --version "$baseline" | tee "$evidence/bootstrap.json"
+          weak_run="$(python -m src.track_experiment --store "$store" --candidate logistic-regression | jq -er '.run_id')"
+          weak="$(python -m src.model_registry --store "$store" register --run-id "$weak_run" | jq -er '.version')"
+          if python -m src.model_registry --store "$store" promote --version "$weak" > "$evidence/rejection.json"; then
+            echo 'The weaker candidate unexpectedly passed the promotion gate' >&2
+            exit 1
+          else
+            [[ "$?" == 1 ]]
+          fi
+          jq -e --arg champion "$baseline" '.decision == "rejected" and .champion == $champion' "$evidence/rejection.json"
+          equal_run="$(python -m src.track_experiment --store "$store" --candidate xgboost | jq -er '.run_id')"
+          equal="$(python -m src.model_registry --store "$store" register --run-id "$equal_run" | jq -er '.version')"
+          python -m src.model_registry --store "$store" promote --version "$equal" | tee "$evidence/promotion.json"
+          jq -e --arg champion "$equal" '.decision == "eligible" and .champion == $champion' "$evidence/promotion.json"
+          python -m src.model_registry --store "$store" rollback | tee "$evidence/rollback.json"
+          python -m src.model_registry --store "$store" status | tee "$evidence/status.json"
+          jq -e --arg champion "$baseline" '.champion == $champion and (.versions | length) == 3' "$evidence/status.json"
+      - name: Upload model registry evaluation evidence
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-registry-${{ github.sha }}
+          path: ${{ runner.temp }}/registry-evidence/
+          if-no-files-found: warn
 
   compose-smoke:
     if: github.event_name == 'pull_request'

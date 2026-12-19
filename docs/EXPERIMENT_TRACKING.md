@@ -57,3 +57,5 @@ mlflow server --backend-store-uri sqlite:///mlruns/tracking.db --host 127.0.0.1 
 Open the [local tracking UI](http://127.0.0.1:5000), or open port 5000 from the Codespaces **Ports** panel with private visibility. Select the `MachineGuard AI / AI4I benchmark` experiment and match the run ID printed by the command. Inspect the metric prefixes and the `evidence` and `model` folders. Each execution creates its own run, so repeated runs can be compared in the same database.
 
 The expected reference is validation AP 0.7602 and final test AP 0.7510, with 37 test detections and 14 false alarms. The [model card](../reports/XGBOOST_MODEL_CARD.md#final-test-results) documents the benchmark's limits.
+
+Use `python -m src.track_experiment --candidate logistic-regression` or `--candidate xgboost` to record validation-only challenger runs for [model registration and promotion](MODEL_REGISTRY.md). Candidate runs save verified artifacts and use the validation-selected threshold under the false-alarm budget.

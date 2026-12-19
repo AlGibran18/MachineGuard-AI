@@ -1,4 +1,4 @@
-"""Record the fixed AI4I XGBoost benchmark in a local MLflow SQLite store."""
+"""Record the fixed AI4I benchmark or a validation-only candidate in MLflow."""
 
 import argparse
 import json
@@ -22,7 +22,8 @@ from src.evaluate_final import FINAL_THRESHOLD
 from src.features.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
 from src.models.artifacts import ARTIFACT_PATH, MANIFEST_TAG, ModelSnapshot, save_model_bundle
 from src.models.boosting import build_xgboost
-from src.models.evaluation import evaluate_predictions
+from src.models.evaluation import FALSE_POSITIVE_BUDGET, evaluate_predictions, threshold_within_false_positive_budget
+from src.models.logistic import build_logistic_baseline
 
 
 EXPERIMENT_NAME = "MachineGuard AI / AI4I benchmark"
@@ -42,6 +43,7 @@ def record_run(
     evidence: tuple[Path, ...],
     *,
     snapshot: ModelSnapshot | None = None,
+    run_name: str = "xgboost-fixed-threshold",
 ) -> str:
     """Write a run and its evidence to the chosen local store."""
     store = store.resolve()
@@ -55,7 +57,7 @@ def record_run(
     else:
         experiment_id = experiment.experiment_id
 
-    run = client.create_run(experiment_id, tags=tags, run_name="xgboost-fixed-threshold")
+    run = client.create_run(experiment_id, tags=tags, run_name=run_name)
     run_id = run.info.run_id
     timestamp = time_ns() // 1_000_000
     try:
@@ -101,6 +103,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Path to the original AI4I CSV")
     parser.add_argument("--store", type=Path, default=Path("mlruns"), help="Directory for local MLflow tracking")
+    parser.add_argument("--candidate", choices=("xgboost", "logistic-regression"), help="Record a validation-only candidate")
     parser.add_argument(
         "--repository", type=Path, default=Path(__file__).resolve().parents[1],
         help="Git checkout used for lineage and benchmark evidence",
@@ -134,38 +137,46 @@ def main() -> None:
     except (OSError, ValueError, yaml.YAMLError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 
-    model = build_xgboost().fit(splits.train.X, splits.train.y)
+    family = args.candidate or "xgboost"
+    model = (build_xgboost() if family == "xgboost" else build_logistic_baseline()).fit(splits.train.X, splits.train.y)
+    validation_probabilities = model.predict_proba(splits.validation.X)
+    threshold = FINAL_THRESHOLD
+    if args.candidate:
+        threshold = threshold_within_false_positive_budget(
+            splits.validation.y, validation_probabilities[:, 1], budget=FALSE_POSITIVE_BUDGET
+        )
+    tags.update({"model.family": family, "evaluation.scope": "validation" if args.candidate else "fixed-benchmark"})
     params = {
-        key: value for key, value in model.named_steps["xgbclassifier"].get_params().items()
+        key: value for key, value in model.steps[-1][1].get_params().items()
         if value is not None
     }
     params.update({
         "dataset_sha256": dataset_sha256,
         "split_seed": DEFAULT_RANDOM_STATE,
-        "decision_threshold": FINAL_THRESHOLD,
+        "decision_threshold": threshold,
         "training_observations": len(splits.train.y),
         "training_failures": int(splits.train.y.sum()),
         "python_version": python_version(),
         "scikit_learn_version": version("scikit-learn"),
         "xgboost_version": xgboost_version,
     })
-    validation_probabilities = model.predict_proba(splits.validation.X)
-    test_probabilities = model.predict_proba(splits.test.X)
     metrics = {}
-    for name, partition, probabilities in (
-        ("validation", splits.validation, validation_probabilities),
-        ("test", splits.test, test_probabilities),
-    ):
+    evaluations = [("validation", splits.validation, validation_probabilities)]
+    if not args.candidate:
+        evaluations.append(("test", splits.test, model.predict_proba(splits.test.X)))
+    for name, partition, probabilities in evaluations:
         scores = probabilities[:, 1]
-        results = evaluate_predictions(partition.y, scores, threshold=FINAL_THRESHOLD)
+        results = evaluate_predictions(partition.y, scores, threshold=threshold)
         metrics.update({f"{name}_{key}": value for key, value in results.items()})
         metrics[f"{name}_observations"] = len(partition.y)
         metrics[f"{name}_failures"] = int(partition.y.sum())
 
     try:
         run_id = record_run(
-            args.store, params, metrics, tags, (pointer_path, repository / MODEL_CARD),
+            args.store, params, metrics, tags,
+            (pointer_path,) if args.candidate else (pointer_path, repository / MODEL_CARD),
             snapshot=ModelSnapshot(model, splits.validation.X, validation_probabilities, args.data),
+            run_name=f"{family}-candidate" if args.candidate else "xgboost-fixed-threshold",
         )
     except (OSError, ValueError, MlflowException) as error:
         parser.error(str(error))

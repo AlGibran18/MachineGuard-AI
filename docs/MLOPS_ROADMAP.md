@@ -23,6 +23,7 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Release recovery — implemented | [Checksummed backup and restore](RECOVERY.md) of the model volume and recorded releases | Restore the current and previous verified model runs in a fresh environment and reject damaged archives before importing model resources. |
 | Release security audit — implemented | [Trivy vulnerability audit and CycloneDX SBOM](SECURITY_AUDIT.md) for the application image | Account for OS and Python packages, resolve critical findings with available fixes, and verify that the published digest corresponds to the audited image. |
 | Artifact provenance — implemented | [Signed build provenance and SBOM](ARTIFACT_PROVENANCE.md) for each new release image | Verify the image digest, repository, workflow, branch, commit, and exact audited SBOM from a fresh runner. Reject mismatched identity and digest policies. |
+| Model registry and promotion — implemented | [MLflow model versions, champion alias, and validation quality gate](MODEL_REGISTRY.md) | Verify candidate artifacts against the original benchmark, reject weaker candidates, promote an eligible version, and restore the previous champion. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 

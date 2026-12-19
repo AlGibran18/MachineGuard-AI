@@ -39,6 +39,7 @@ flowchart LR
 | Evidence | Document benchmark results, experiment commands, and evaluation limits. | [Reports](../reports) · [Evaluation protocol](PREPROCESSING.md#evaluation-protocol) |
 | Experiment tracking | Record data and code lineage, fixed parameters, validation and test metrics, and evidence in a local SQLite store. | [MLflow tracking](EXPERIMENT_TRACKING.md) |
 | Model artifact | Keep fitted preprocessing and XGBoost together in an MLflow run. Verify the manifest and reproduce scores and alert decisions on the validation split after reloading. | [Model verification](EXPERIMENT_TRACKING.md#verify-a-saved-model) |
+| Model registry | Register verified model runs, recompute validation metrics, evaluate candidates against the champion, and re-verify the previous version during rollback. | [Registry and promotion gate](MODEL_REGISTRY.md) |
 | Anomaly detection | Fit Isolation Forest and its threshold using training rows without recorded failures. Compare its validation alerts with fixed XGBoost alerts. | [Detector](../src/anomaly/isolation_forest.py) · [Validation report](../reports/ISOLATION_FOREST_VALIDATION.md) |
 | Explainability | Use the fitted feature names from the verified XGBoost artifact. Reconstruct validation margins with TreeSHAP and report global and individual contributions. | [TreeSHAP report](../reports/XGBOOST_EXPLAINABILITY.md) |
 | Serving | At startup, check the verified run and artifact digests. Keep the fitted pipeline in memory and return predictions with its threshold and run ID. | [FastAPI contract](INFERENCE_API.md) |
