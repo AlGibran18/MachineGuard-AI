@@ -97,6 +97,10 @@ Create a SHA-256-addressed snapshot from a qualified feedback export with `pytho
 
 Create an independent feedback export with `python -m src.export_feedback --source observed --output feedback/shadow-observed.csv --exclude-snapshot-id TRAINING_SNAPSHOT_SHA256`, then version it with `python -m src.version_feedback`. Run `python -m src.evaluate_shadow --snapshot-id EVALUATION_SNAPSHOT_SHA256 --challenger-version 1 --observed-review independent-review-001` to compare the pinned AI4I champion with a verified feedback candidate. The offline replay scores identical observations using both saved thresholds, records ranking, alert agreement and inference latency, and evaluates a quality gate. Challenger failures are isolated from the primary result. MLflow records aggregate evidence in source-specific shadow experiments. The serving champion remains controlled by the existing deployment workflow. [Shadow evaluation guide](docs/SHADOW_EVALUATION.md)
 
+## Controlled model promotion and approval
+
+After an eligible shadow evaluation, record a reviewer decision with `python -m src.approve_feedback --source observed approve --request-id review-001 --shadow-run-id SHADOW_RUN_ID --reviewer Reviewer --reason "Independent evidence reviewed"`. The workflow reproduces the shadow evidence, checks current model identities, and records a checksummed decision in MLflow before selecting the source-specific approved staging alias. Use `status` and `stage` to verify the selection, and `reject`, `revoke`, or `rollback` to record controlled decisions. Demo approvals use `--source demo --allow-demo` in the separate demo registry. [Controlled promotion guide](docs/CONTROLLED_PROMOTION.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -151,7 +155,7 @@ MachineGuard-AI/
 ├── .dockerignore                # Allowlist for the image build context
 ├── .dvc/                        # DVC workspace and cache configuration
 ├── .github/workflows/tests.yml    # Tests, image audit, publication, and attestations
-├── .github/workflows/retraining.yml # Benchmark retraining, feedback training, and shadow evaluation checks
+├── .github/workflows/retraining.yml # Retraining, feedback, shadow evaluation, and approval checks
 ├── .streamlit/config.toml         # Dashboard theme
 ├── Dockerfile                    # Image shared by model preparation, API, and dashboard
 ├── compose.yaml                  # Services, health checks, and model volume
@@ -169,6 +173,7 @@ MachineGuard-AI/
 │   ├── DOCKER_COMPOSE.md           # Container setup and integration checks
 │   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and model verification
 │   ├── FEEDBACK_TRAINING.md        # Feedback snapshots and candidate evaluation
+│   ├── CONTROLLED_PROMOTION.md    # Human approval and staging governance
 │   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
@@ -241,6 +246,7 @@ MachineGuard-AI/
 │   ├── models/
 │   │   ├── artifacts.py           # MLflow model bundle and parity checks
 │   │   ├── feedback_artifacts.py  # Verify feedback candidate identity and evidence
+│   │   ├── shadow_evidence.py      # Reproduce shadow evidence for review
 │   │   ├── deployment.py         # Pin the registry version and gate evidence
 │   │   ├── boosting.py            # Fixed CPU XGBoost pipeline
 │   │   ├── evaluation.py          # Cross-validation, thresholds, and metrics
@@ -251,6 +257,7 @@ MachineGuard-AI/
 │   │   ├── drift.py               # Paired torque simulation and distribution metrics
 │   │   └── feedback.py            # Prediction history, labels, and quality aggregation
 │   ├── analyze_thresholds.py      # CLI for threshold analysis
+│   ├── approve_feedback.py       # CLI for approval, staging verification, and rollback
 │   ├── compare_boosting.py        # CLI for the boosting comparison
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
 │   ├── compare_tree_models.py     # CLI for the tree comparison

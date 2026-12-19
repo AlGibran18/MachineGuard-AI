@@ -10,7 +10,7 @@ pytest.importorskip("mlflow")
 
 from mlflow import MlflowClient
 
-from src import evaluate_shadow, train_feedback, validate_feedback
+from src import approve_feedback, evaluate_shadow, train_feedback, validate_feedback
 from src.data.ai4i import BENCHMARK_SHA256
 from src.data.feedback_snapshots import create_snapshot
 from src.export_feedback import METADATA
@@ -20,6 +20,7 @@ from src.model_registry import MODEL_NAME
 from src.models.artifacts import MANIFEST_TAG, ModelArtifact
 from src.models.deployment import ModelSelection
 from src.models.feedback_artifacts import load_feedback_candidate
+from src.models import shadow_evidence
 from src.track_experiment import tracking_uri
 
 
@@ -124,7 +125,7 @@ def test_registered_candidate_reverification_and_mlflow_shadow_evidence(tmp_path
     assert len(verified.training_prediction_ids) == 160
 
     # Use a pinned primary fixture here. The workflow exercises the actual AI4I registry champion.
-    primary = ModelArtifact(ExampleModel(), 0.5)
+    primary = ModelArtifact(ExampleModel(reverse=True), 0.5)
     selection = ModelSelection("a" * 32, "4", "evidence/registry/" + "a" * 32 + ".json")
     monkeypatch.setattr(evaluate_shadow, "resolve_champion", lambda _: selection)
     original_get_run = MlflowClient.get_run
@@ -135,13 +136,16 @@ def test_registered_candidate_reverification_and_mlflow_shadow_evidence(tmp_path
     monkeypatch.setattr(MlflowClient, "get_run", get_run)
     monkeypatch.setattr(evaluate_shadow, "load_serving_artifact", lambda *_: primary)
     monkeypatch.setattr(evaluate_shadow.ModelRegistry, "champion_version", lambda _: "4")
+    monkeypatch.setattr(shadow_evidence, "resolve_champion", lambda _: selection)
+    monkeypatch.setattr(shadow_evidence, "load_serving_artifact", lambda *_: primary)
+    monkeypatch.setattr(approve_feedback, "source_tags", lambda _: lineage)
 
     with pytest.raises(ValueError, match="allow-demo"):
         evaluate_shadow.evaluate_shadow(evaluation_id, "1", snapshots, benchmark, tracking, tmp_path)
     with pytest.raises(ValueError, match="repeats prediction IDs"):
         evaluate_shadow.evaluate_shadow(training_id, "1", snapshots, benchmark, tracking, tmp_path, allow_demo=True)
     report = evaluate_shadow.evaluate_shadow(evaluation_id, "1", snapshots, benchmark, tracking, tmp_path, allow_demo=True)
-    assert report["decision"] in ("eligible_for_review", "rejected")
+    assert report["decision"] == "eligible_for_review"
     assert report["observations"] == 160 and report["champion_after"] == "4"
     assert report["replay"]["models"]["champion"]["completed"] == 160
     assert report["replay"]["models"]["challenger"]["completed"] == 160
@@ -152,6 +156,23 @@ def test_registered_candidate_reverification_and_mlflow_shadow_evidence(tmp_path
         assert json.load(file) == report
     assert not client.search_registered_models(f"name = '{MODEL_NAME}'")
     assert len(client.search_model_versions(f"name = '{candidate['registry_model']}'")) == 1
+
+    event = approve_feedback.execute_decision(tracking, snapshots, benchmark, tmp_path, "demo", "approve",
+                                              "real-evidence", "reviewer", "Independent cohort reviewed", report["run_id"])
+    staged = approve_feedback.approval_status(tracking, "demo", snapshots, benchmark, stage=True)
+    assert staged["staging_status"] == "ready_for_staging"
+    assert staged["selection"]["approval_run_id"] == event["run_id"]
+    assert staged["alias_version"] == "1"
+    altered = {**report, "observations": 1}
+    client.log_dict(report["run_id"], altered, "evidence/shadow-evaluation.json")
+    with pytest.raises(ValueError, match="recorded shadow metrics"):
+        approve_feedback.approval_status(tracking, "demo", snapshots, benchmark, stage=True)
+    client.log_dict(report["run_id"], report, "evidence/shadow-evaluation.json")
+    newer = ModelSelection(selection.run_id, "5", selection.gate_evidence)
+    with monkeypatch.context() as patch:
+        patch.setattr(shadow_evidence, "resolve_champion", lambda _: newer)
+        with pytest.raises(ValueError, match="stale champion"):
+            approve_feedback.approval_status(tracking, "demo", snapshots, benchmark, stage=True)
 
     monkeypatch.setattr(evaluate_shadow.ModelRegistry, "champion_version", lambda _: "5")
     stale = evaluate_shadow.evaluate_shadow(evaluation_id, "1", snapshots, benchmark, tracking, tmp_path, allow_demo=True)
