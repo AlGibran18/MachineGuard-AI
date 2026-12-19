@@ -65,6 +65,15 @@ def package_hashes(directory: Path) -> dict[str, str]:
     return hashes
 
 
+def model_dependencies() -> dict[str, str]:
+    dependencies = {name: version(name) for name in ("mlflow", "numpy", "pandas", "scikit-learn", "scipy", "skops")}
+    try:
+        dependencies["xgboost-cpu"] = version("xgboost-cpu")
+    except PackageNotFoundError:
+        dependencies["xgboost"] = version("xgboost")
+    return dependencies
+
+
 def save_model_bundle(
     directory: Path,
     snapshot: ModelSnapshot,
@@ -73,11 +82,7 @@ def save_model_bundle(
     tags: dict[str, str],
 ) -> str:
     """Save the fitted pipeline, score references, and a checksummed manifest."""
-    dependencies = {name: version(name) for name in ("mlflow", "numpy", "pandas", "scikit-learn", "scipy", "skops")}
-    try:
-        dependencies["xgboost-cpu"] = version("xgboost-cpu")
-    except PackageNotFoundError:
-        dependencies["xgboost"] = version("xgboost")
+    dependencies = model_dependencies()
     mlflow.sklearn.save_model(
         snapshot.model,
         str(directory),

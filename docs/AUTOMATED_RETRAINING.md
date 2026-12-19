@@ -4,6 +4,8 @@ The retraining pipeline coordinates the existing AI4I data validation, supervise
 
 The current benchmark registry uses the original DVC-tracked AI4I data and fixed split seed. Candidate fitting uses training rows and validation-only evaluation. An optional fresh champion initialization replays the existing fixed XGBoost benchmark. Feedback exports are reviewed for future data selection while the pipeline trains on the verified AI4I benchmark. A new labeled dataset needs its own training and evaluation protocol before it can enter the registry gate.
 
+Qualified feedback now has a [separate dataset versioning and training workflow](FEEDBACK_TRAINING.md) with its own holdouts and candidate registry names.
+
 ## Review feedback dataset readiness
 
 Export feedback from one source using the [prediction feedback guide](PREDICTION_FEEDBACK.md). Supply its SHA-256 checksum if available.
