@@ -119,6 +119,7 @@ def test_dashboard_records_feedback_from_prediction_history(monkeypatch):
     app = open_dashboard(monkeypatch, handler)
     next(button for button in app.button if button.label == "Load or refresh prediction history").click().run()
     assert not app.exception
+    assert app.dataframe[0].value.iloc[0]["Torque (Nm)"] == 44.1
     next(widget for widget in app.selectbox if widget.label == "Actual machine condition").select(1)
     next(button for button in app.button if button.label == "Save feedback").click().run()
     assert not app.exception

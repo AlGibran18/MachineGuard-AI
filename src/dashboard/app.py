@@ -101,6 +101,10 @@ with api_client as client:
             if history.items:
                 st.dataframe([{
                     "Prediction ID": item.prediction_id, "Predicted (UTC)": item.predicted_at,
+                    "Product type": item.readings.machine_type, "Air temperature (K)": item.readings.air_temperature_k,
+                    "Process temperature (K)": item.readings.process_temperature_k,
+                    "Rotational speed (rpm)": item.readings.rotational_speed_rpm,
+                    "Torque (Nm)": item.readings.torque_nm, "Tool wear (min)": item.readings.tool_wear_min,
                     "Model version": item.model_version, "Model run ID": item.model_run_id,
                     "Failure score": f"{item.failure_probability:.4%}", "Alert": item.alert,
                     "Actual failure": item.actual_failure, "Feedback source": item.feedback_source,
