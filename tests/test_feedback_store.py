@@ -41,3 +41,27 @@ def test_export_feedback_separates_sources_and_preserves_model_lineage(tmp_path)
     assert report["sha256"] == hashlib.sha256(destination.read_bytes()).hexdigest()
     with pytest.raises(FileExistsError):
         export_feedback(store.path, "observed", destination)
+
+
+def test_export_excludes_prediction_ids_and_predictor_groups(tmp_path):
+    store = FeedbackStore(tmp_path / "predictions.sqlite3")
+    store.initialize()
+    readings = PredictionRequest(machine_type="L", air_temperature_k=333.0, process_temperature_k=343.0,
+                                 rotational_speed_rpm=1500, torque_nm=5.0, tool_wear_min=5)
+    base = PredictionResponse(failure_probability=0.75, alert=True, decision_threshold=0.5,
+                              model_run_id="a" * 32, model_version="1")
+    duplicates = [store.record(readings, base), store.record(readings, base)]
+    id_match = store.record(readings.model_copy(update={"torque_nm": 6.0}), base)
+    independent = store.record(readings.model_copy(update={"torque_nm": 7.0}), base)
+    for record in [*duplicates, id_match, independent]:
+        store.label(record.prediction_id, FeedbackRequest(actual_failure=1, feedback_source="demo"))
+
+    destination = tmp_path / "independent.csv"
+    result = export_feedback(store.path, "demo", destination, exclude_prediction_ids={id_match.prediction_id},
+                             exclude_predictors={("L", 333.0, 343.0, 1500, 5.0, 5)})
+    assert result["excluded_rows"] == 3 and result["rows"] == 1
+    with destination.open(encoding="utf-8", newline="") as file:
+        assert [row["prediction_id"] for row in csv.DictReader(file)] == [independent.prediction_id]
+    with pytest.raises(ValueError, match="No independent"):
+        export_feedback(store.path, "demo", tmp_path / "empty.csv",
+                        exclude_prediction_ids={record.prediction_id for record in [*duplicates, id_match, independent]})
