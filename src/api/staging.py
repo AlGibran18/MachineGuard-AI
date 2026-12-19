@@ -1,0 +1,94 @@
+"""Serve an approved feedback model on an isolated, pinned staging API."""
+
+import json
+import os
+import sqlite3
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from mlflow import MlflowClient
+from mlflow.exceptions import MlflowException
+
+from src.api.schemas import HealthResponse, PredictionRequest, PredictionResponse
+from src.evaluate_shadow import score_observation
+from src.model_registry import registry_lock
+from src.staging_deployment import load_approved_model, staging_identity, verify_live_approval
+from src.track_experiment import tracking_uri
+
+
+class StagingHealth(HealthResponse):
+    registry_model: str
+    model_source: str
+    approval_run_id: str
+    deployment_id: str
+
+
+class StagingPrediction(PredictionResponse):
+    registry_model: str
+    model_source: str
+    approval_run_id: str
+    deployment_id: str
+
+
+def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            source = os.environ["MACHINEGUARD_STAGING_SOURCE"]
+            expected = json.loads(os.environ["MACHINEGUARD_STAGING_SELECTION"])
+            if not isinstance(expected, dict):
+                raise ValueError("An exact approved staging selection is required.")
+            store = Path(os.getenv("MACHINEGUARD_STAGING_STORE", "mlruns")).resolve()
+            snapshots = Path(os.getenv("MACHINEGUARD_STAGING_SNAPSHOTS", "feedback/snapshots"))
+            benchmark = Path(os.getenv("MACHINEGUARD_STAGING_DATA", "data/raw/ai4i2020.csv"))
+            selection, artifact = load_approved_model(store, snapshots, benchmark, source, expected=expected,
+                                                        allow_demo=os.getenv("MACHINEGUARD_STAGING_ALLOW_DEMO") == "1")
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, MlflowException) as error:
+            raise RuntimeError(f"Could not load the approved staging model. {error}") from error
+        app.state.store = store
+        app.state.client = MlflowClient(tracking_uri=tracking_uri(store))
+        app.state.selection = selection
+        app.state.artifact = artifact
+        app.state.identity = staging_identity(selection)
+        yield
+
+    app = FastAPI(title="MachineGuard AI Staging", lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, error: RequestValidationError):
+        details = [{key: item[key] for key in ("loc", "msg", "type")} for item in error.errors()]
+        return JSONResponse(status_code=422, content={"detail": details})
+
+    @app.exception_handler(sqlite3.Error)
+    async def registry_unavailable(_request: Request, _error: sqlite3.Error):
+        return JSONResponse(status_code=503, content={"detail": "The staging registry is temporarily unavailable."})
+
+    def check_approval(request: Request) -> None:
+        state = request.app.state
+        try:
+            verify_live_approval(state.client, state.store, state.identity["model_source"], state.selection)
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, MlflowException) as error:
+            raise HTTPException(status_code=503, detail="The pinned staging approval is no longer available.") from error
+
+    @app.get("/health")
+    def health(request: Request) -> StagingHealth:
+        with registry_lock(request.app.state.store):
+            check_approval(request)
+            return StagingHealth(status="ready", **request.app.state.identity)
+
+    @app.post("/predict", response_model_exclude_none=True)
+    def predict(payload: PredictionRequest, request: Request) -> StagingPrediction:
+        with registry_lock(request.app.state.store):
+            check_approval(request)
+            artifact = request.app.state.artifact
+            probability = score_observation(artifact, payload.to_model_input())
+            return StagingPrediction(failure_probability=probability, alert=probability >= artifact.threshold,
+                                     decision_threshold=artifact.threshold, **request.app.state.identity)
+
+    return app
+
+
+app = create_app()

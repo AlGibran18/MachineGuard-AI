@@ -101,6 +101,10 @@ Create an independent feedback export with `python -m src.export_feedback --sour
 
 After an eligible shadow evaluation, record a reviewer decision with `python -m src.approve_feedback --source observed approve --request-id review-001 --shadow-run-id SHADOW_RUN_ID --reviewer Reviewer --reason "Independent evidence reviewed"`. The workflow reproduces the shadow evidence, checks current model identities, and records a checksummed decision in MLflow before selecting the source-specific approved staging alias. Use `status` and `stage` to verify the selection, and `reject`, `revoke`, or `rollback` to record controlled decisions. Demo approvals use `--source demo --allow-demo` in the separate demo registry. [Controlled promotion guide](docs/CONTROLLED_PROMOTION.md)
 
+## Approved model staging deployment
+
+Use `python3 docker/run_staging.py "$MACHINEGUARD_IMAGE" --source observed` to launch the approved feedback model through the isolated Compose staging API on port 8001. The launcher reverifies the approval and artifact, pins the exact model identity and checks API prediction parity before recording a healthy deployment. Staging rejects revoked, replaced or stale approvals and supports a verified rollback with `--rollback`. Use `--source demo --allow-demo` for synthetic testing. [Staging deployment guide](docs/STAGING_DEPLOYMENT.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -158,7 +162,7 @@ MachineGuard-AI/
 ├── .github/workflows/retraining.yml # Retraining, feedback, shadow evaluation, and approval checks
 ├── .streamlit/config.toml         # Dashboard theme
 ├── Dockerfile                    # Image shared by model preparation, API, and dashboard
-├── compose.yaml                  # Services, health checks, and model volume
+├── compose.yaml                  # Benchmark and staging services, health checks, and model volume
 ├── data/
 │   ├── raw/                      # Original CSV, kept locally
 │   │   └── ai4i2020.csv.dvc        # DVC pointer for the benchmark CSV
@@ -174,6 +178,7 @@ MachineGuard-AI/
 │   ├── EXPERIMENT_TRACKING.md      # Local MLflow setup and model verification
 │   ├── FEEDBACK_TRAINING.md        # Feedback snapshots and candidate evaluation
 │   ├── CONTROLLED_PROMOTION.md    # Human approval and staging governance
+│   ├── STAGING_DEPLOYMENT.md      # Pinned approved model staging and rollback
 │   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
@@ -197,6 +202,8 @@ MachineGuard-AI/
 │   ├── registry_smoke.sh          # Verify registry deployments and recovery
 │   ├── release_smoke.sh          # Verify upgrade, rollback, and disaster recovery
 │   ├── run_demo.py               # Verify and record release changes
+│   ├── run_staging.py            # Verify and record staging release changes
+│   ├── staging_smoke.sh          # End-to-end approved staging lifecycle
 │   ├── run_demo.sh               # Start a published image by digest
 │   ├── security_audit.py         # Audit the local release image and generate its SBOM
 │   ├── smoke.py                  # Compare dashboard output with the live API
@@ -230,6 +237,7 @@ MachineGuard-AI/
 │   │   └── isolation_forest.py    # Detector and training reference threshold
 │   ├── api/
 │   │   ├── app.py                 # FastAPI model startup and prediction endpoints
+│   │   ├── staging.py             # Isolated approved feedback model API
 │   │   ├── metrics.py             # Request, latency, and alert metrics
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/
@@ -269,6 +277,7 @@ MachineGuard-AI/
 │   ├── monitor_drift.py           # CLI for the reproducible batch drift report
 │   ├── retrain_candidate.py       # CLI for verified candidate retraining and evaluation
 │   ├── model_registry.py         # CLI for the MLflow registry and promotion gate
+│   ├── staging_deployment.py     # Verify, pin, and probe approved staging candidates
 │   ├── track_experiment.py        # CLI for local MLflow tracking and model export
 │   ├── train_baseline.py          # CLI for training the baseline
 │   ├── train_feedback.py          # CLI for training and evaluating feedback candidates

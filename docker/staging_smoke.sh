@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+image="${MACHINEGUARD_IMAGE:?Set the digest-pinned test image.}"
+source_checkout="$(git rev-parse --show-toplevel)"
+checkout="$(mktemp -d)"
+project="machineguard-staging-test-$$-$RANDOM"
+export COMPOSE_PROJECT_NAME="$project" MACHINEGUARD_DASHBOARD_PORT=0 MACHINEGUARD_STAGING_PORT=0
+
+compose() { docker compose --profile staging "$@"; }
+cleanup() {
+    local status=$?
+    if [[ -f "$checkout/compose.yaml" ]]; then
+        if (( status != 0 )); then compose logs >&2 || true; fi
+        compose down --volumes || true
+    fi
+    rm -rf -- "$checkout"
+}
+trap cleanup EXIT
+
+chmod 0755 "$checkout"
+git clone --quiet --no-hardlinks "$source_checkout" "$checkout"
+cd "$checkout"
+python3 -m src.data.restore_ai4i
+state() { compose run --rm --no-deps -T prepare-model python "$@"; }
+approval() { state -m src.approve_feedback --source demo --allow-demo --store /state/mlruns \
+    --snapshot-store /state/feedback/snapshots --data /workspace/data/raw/ai4i2020.csv --repository /workspace "$@"; }
+stage() { python3 docker/run_staging.py "$image" --source demo --allow-demo; }
+stage_status() { python3 docker/run_staging.py --status; }
+production() { compose exec -T dashboard python docker/smoke.py; }
+review=(--reviewer ci-reviewer --reason 'Controlled staging fixture')
+
+champion="$(state -m src.retrain_candidate --store /state/mlruns --data /workspace/data/raw/ai4i2020.csv \
+    --repository /workspace --request-id staging-bootstrap --initialize-champion --promote | jq -er '.run_id')"
+bash docker/run_demo.sh "$image" --champion
+production_before="$(production)"
+
+if stage; then
+    echo 'Staging unexpectedly launched without a completed approval.' >&2
+    exit 1
+fi
+[[ -z "$(compose ps -q staging-api)" ]]
+
+state - "$champion" <<'PY'
+import sys
+from pathlib import Path
+from src.api.schemas import FeedbackRequest, PredictionRequest, PredictionResponse
+from src.export_feedback import export_feedback
+from src.monitoring.feedback import FeedbackStore
+
+root = Path('/state/feedback')
+for name, temperature in (('training', 333.0), ('evaluation', 334.0)):
+    store = FeedbackStore(root / f'{name}.sqlite3')
+    store.initialize()
+    for index in range(160):
+        label = index % 2
+        torque = 5.0 + index / 100 + 80 * label if name == 'training' else 5.2 + index / 1000 + 80 * label
+        readings = PredictionRequest(machine_type='L', air_temperature_k=temperature, process_temperature_k=temperature + 10,
+                                     rotational_speed_rpm=1500, torque_nm=torque, tool_wear_min=5)
+        result = store.record(readings, PredictionResponse(failure_probability=0.5, alert=True,
+                              decision_threshold=0.5, model_run_id=sys.argv[1], model_version='2'))
+        store.label(result.prediction_id, FeedbackRequest(actual_failure=label, feedback_source='demo'))
+    export_feedback(store.path, 'demo', root / f'{name}.csv')
+PY
+
+training="$(state -m src.version_feedback --feedback /state/feedback/training.csv --snapshot-store /state/feedback/snapshots \
+    --data /workspace/data/raw/ai4i2020.csv | jq -er '.snapshot_id')"
+evaluation="$(state -m src.version_feedback --feedback /state/feedback/evaluation.csv --snapshot-store /state/feedback/snapshots \
+    --data /workspace/data/raw/ai4i2020.csv | jq -er '.snapshot_id')"
+train() { state -m src.train_feedback --snapshot-id "$training" --snapshot-store /state/feedback/snapshots \
+    --store /state/mlruns --data /workspace/data/raw/ai4i2020.csv --repository /workspace --allow-demo | jq -er '.model_version'; }
+shadow() { state -m src.evaluate_shadow --snapshot-id "$evaluation" --challenger-version "$1" --snapshot-store /state/feedback/snapshots \
+    --store /state/mlruns --data /workspace/data/raw/ai4i2020.csv --repository /workspace --allow-demo | jq -er '.run_id'; }
+
+version_a="$(train)"
+shadow_a="$(shadow "$version_a")"
+approval approve --request-id approve-staging-a --shadow-run-id "$shadow_a" "${review[@]}"
+stage_a="$(stage)"
+jq -e --arg version "$version_a" '.identity.model_version == $version and .identity.model_source == "demo"' <<< "$stage_a"
+
+blocked() {
+    compose exec -T staging-api python - <<'PY'
+import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+base = 'http://127.0.0.1:8001'
+payload = json.dumps(dict(machine_type='L', air_temperature_k=300.0, process_temperature_k=310.0,
+                          rotational_speed_rpm=1500, torque_nm=40.0, tool_wear_min=100)).encode()
+for request in (base + '/health', Request(base + '/predict', data=payload, headers={'Content-Type': 'application/json'})):
+    try:
+        urlopen(request, timeout=10)
+    except HTTPError as error:
+        assert error.code == 503
+    else:
+        raise AssertionError('A stale or revoked staging approval still accepted requests.')
+PY
+}
+
+version_b="$(train)"
+[[ "$version_b" != "$version_a" ]]
+shadow_b="$(shadow "$version_b")"
+approval approve --request-id approve-staging-b --shadow-run-id "$shadow_b" "${review[@]}"
+blocked
+stage_b="$(stage)"
+jq -e --arg version "$version_b" '.identity.model_version == $version' <<< "$stage_b"
+stage_status | jq -e --arg old "$version_a" --arg new "$version_b" '.previous.identity.model_version == $old and .last_healthy.identity.model_version == $new'
+
+# The governance rollback restores eligibility before the deployment rollback selects that exact release.
+approval rollback --request-id restore-staging-approval "${review[@]}"
+blocked
+restored="$(python3 docker/run_staging.py --rollback --allow-demo)"
+[[ "$(jq -cS '.selection' <<< "$restored")" == "$(jq -cS '.selection' <<< "$stage_a")" ]]
+echo 'Staging rollback restored the exact previously approved model.'
+
+approval revoke --request-id revoke-staging "${review[@]}"
+blocked
+if stage; then
+    echo 'Staging launched after approval was revoked.' >&2
+    exit 1
+fi
+[[ "$(production)" == "$production_before" ]]
+echo 'Revocation blocked staging while the benchmark API preserved its original prediction.'
+approval rollback --request-id restore-revoked-staging "${review[@]}"
+[[ "$(jq -cS '.selection' <<< "$(stage)")" == "$(jq -cS '.selection' <<< "$stage_a")" ]]
+[[ "$(production)" == "$production_before" ]]
+echo 'Approved staging deployment, rollback, revocation and benchmark isolation passed.'
