@@ -80,6 +80,10 @@ FastAPI loads a finished, verified MLflow model at startup and keeps the fitted 
 
 The Streamlit dashboard sends one AI4I observation to FastAPI and displays the score, alert decision, threshold, and MLflow run ID from the API response. Start FastAPI first, then open the dashboard from a second terminal. The form includes a prefilled validation example. [Setup and troubleshooting](docs/DASHBOARD.md)
 
+## Prediction logging and feedback
+
+Successful predictions are stored with their unique ID, UTC timestamp, readings, score, alert threshold, and model identity in persistent SQLite. The dashboard provides paginated history and outcome feedback. Quality reports use labeled observations grouped by model and feedback source, with source-specific CSV exports and SHA-256 checksums for future candidate training. [Prediction history and feedback guide](docs/PREDICTION_FEEDBACK.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -155,6 +159,7 @@ MachineGuard-AI/
 │   ├── MODEL_REGISTRY.md         # Model versions, promotion gate, and rollback
 │   ├── MONITORING.md              # Prometheus setup, queries, and demo traffic
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
+│   ├── PREDICTION_FEEDBACK.md      # Prediction history, feedback, and quality metrics
 │   ├── RECOVERY.md                # Backup and disaster recovery
 │   ├── REGISTRY_DEPLOYMENT.md     # Registry-driven deployment and recovery
 │   ├── SECURITY_AUDIT.md          # Image vulnerabilities, SBOM, and release gate
@@ -162,6 +167,7 @@ MachineGuard-AI/
 ├── docker/
 │   ├── check_alert_delivery.py   # Verify the webhook receives firing and recovery events
 │   ├── check_operational_alert.py # Verify Prometheus alert state transitions
+│   ├── feedback_smoke.py          # Verify feedback and quality after service transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
 │   ├── model_state.py            # Export and restore the model volume
@@ -223,13 +229,15 @@ MachineGuard-AI/
 │   │   ├── forest.py              # Random Forest reference pipeline
 │   │   └── logistic.py            # Reference model pipeline
 │   ├── monitoring/
-│   │   └── drift.py               # Paired torque simulation and distribution metrics
+│   │   ├── drift.py               # Paired torque simulation and distribution metrics
+│   │   └── feedback.py            # Prediction history, labels, and quality aggregation
 │   ├── analyze_thresholds.py      # CLI for threshold analysis
 │   ├── compare_boosting.py        # CLI for the boosting comparison
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
 │   ├── compare_tree_models.py     # CLI for the tree comparison
 │   ├── evaluate_anomalies.py      # CLI for validation alert overlap
 │   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
+│   ├── export_feedback.py         # CLI for source-specific labeled feedback exports
 │   ├── explain_predictions.py     # CLI for global and individual explanations
 │   ├── monitor_drift.py           # CLI for the reproducible batch drift report
 │   ├── model_registry.py         # CLI for the MLflow registry and promotion gate

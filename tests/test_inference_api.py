@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from runpy import run_path
 from urllib.parse import urlsplit
@@ -84,10 +85,11 @@ def tracked_model(tmp_path_factory):
 
 
 @pytest.fixture
-def configured_model(tracked_model, monkeypatch):
+def configured_model(tracked_model, monkeypatch, tmp_path):
     _, store, run_id, _, _ = tracked_model
     monkeypatch.setenv("MACHINEGUARD_MLFLOW_STORE", str(store))
     monkeypatch.setenv("MACHINEGUARD_MODEL_RUN_ID", run_id)
+    monkeypatch.setenv("MACHINEGUARD_PREDICTION_DB", str(tmp_path / "predictions.sqlite3"))
     return tracked_model
 
 
@@ -119,13 +121,51 @@ def test_health_prediction_parity_and_inclusive_threshold(configured_model):
         assert ready.json() == {"status": "ready", "model_run_id": run_id}
         response = client.post("/predict", json=EXAMPLE)
         assert response.status_code == 200
-        assert response.json() == {
+        payload = response.json()
+        assert re.fullmatch(r"[a-f0-9]{32}", payload.pop("prediction_id"))
+        assert payload.pop("predicted_at").endswith("+00:00")
+        assert payload == {
             "failure_probability": threshold,
             "alert": True,
             "decision_threshold": threshold,
             "model_run_id": run_id,
         }
-        assert set(client.get("/openapi.json").json()["paths"]) == {"/health", "/predict"}
+        assert set(client.get("/openapi.json").json()["paths"]) == {
+            "/health", "/predict", "/predictions", "/predictions/{prediction_id}/feedback", "/feedback/quality",
+        }
+
+
+def test_prediction_feedback_history_and_quality_persist(configured_model):
+    with TestClient(create_app()) as client:
+        assert client.get("/predictions").json()["total"] == 0
+        assert client.post("/predict", json={**EXAMPLE, "torque_nm": -1}).status_code == 422
+        predictions = [client.post("/predict", json=EXAMPLE).json() for _ in range(4)]
+        ids = [prediction["prediction_id"] for prediction in predictions]
+        assert len(set(ids)) == 4
+        history = client.get("/predictions", params={"limit": 2, "offset": 1}).json()
+        assert history["total"] == 4 and len(history["items"]) == 2
+        assert history["items"][0]["readings"] == EXAMPLE
+        assert client.get("/predictions?limit=101").status_code == 422
+        route = f"/predictions/{ids[0]}/feedback"
+        label = {"actual_failure": 1, "feedback_source": "demo"}
+        assert client.post(route, json={**label, "actual_failure": True}).status_code == 422
+        first = client.post(route, json=label).json()
+        assert first["actual_failure"] == 1 and first["feedback_at"].endswith("+00:00")
+        assert client.post(route, json=label).json() == first
+        assert client.post(route, json={**label, "actual_failure": 0}).status_code == 409
+        assert client.post(route, json={**label, "feedback_source": "observed"}).status_code == 409
+        assert client.post(f"/predictions/{'0' * 32}/feedback", json=label).status_code == 404
+        assert client.post(f"/predictions/{ids[1]}/feedback", json={**label, "actual_failure": 0}).status_code == 200
+        assert client.post(f"/predictions/{ids[2]}/feedback", json={**label, "feedback_source": "observed"}).status_code == 200
+        quality = client.get("/feedback/quality").json()
+        assert (quality["total_predictions"], quality["labeled_predictions"], quality["unlabeled_predictions"]) == (4, 3, 1)
+        groups = {group["feedback_source"]: group for group in quality["groups"]}
+        assert groups["demo"]["status"] == "evaluated" and groups["demo"]["metrics"]["average_precision"] == 0.5
+        assert groups["observed"]["status"] == "insufficient_classes" and groups["observed"]["metrics"]["average_precision"] is None
+
+    with TestClient(create_app()) as client:
+        assert client.get("/feedback/quality").json() == quality
+        assert client.post(route, json=label).json() == first
 
 
 def test_invalid_payloads_receive_422(configured_model):

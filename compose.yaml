@@ -27,6 +27,7 @@ services:
       MACHINEGUARD_MODEL_VERSION: "${MACHINEGUARD_DEMO_MODEL_VERSION:-}"
       MACHINEGUARD_GATE_EVIDENCE: "${MACHINEGUARD_DEMO_GATE_EVIDENCE:-}"
       MACHINEGUARD_MODEL_SELECTION_PATH: /state/run-id
+      MACHINEGUARD_PREDICTION_DB: /state/predictions.sqlite3
     command: [python, -m, uvicorn, src.api.app:app, --host, 0.0.0.0, --port, "8000"]
     volumes:
       - model-state:/state

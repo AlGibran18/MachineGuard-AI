@@ -4,6 +4,8 @@ The recovery command exports the Compose model volume and the two recorded healt
 
 For registry-driven releases, the database and artifact files also contain model versions, the champion alias, and evaluation evidence. The release records include the precise deployed version and gate evidence. Backup and recovery verify these bindings for both recorded deployments.
 
+When prediction logging is enabled in the release, backup also includes an integrity-checked SQLite snapshot of prediction history and feedback. Older backups can be restored with an empty prediction history initialized by the new API. [Prediction history and feedback](PREDICTION_FEEDBACK.md)
+
 ## Create a backup
 
 Use a regular Git checkout with Python 3.12 and Docker Compose v2. Start a release with the [published image launcher](GHCR.md#run-a-published-image) so it has a healthy release record. Run the following command using the same Compose project name.

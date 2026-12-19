@@ -40,9 +40,52 @@ class PredictionResponse(BaseModel):
     decision_threshold: float
     model_run_id: str
     model_version: str | None = None
+    prediction_id: str | None = None
+    predicted_at: str | None = None
 
 
 class HealthResponse(BaseModel):
     status: Literal["ready"]
     model_run_id: str
     model_version: str | None = None
+
+
+class FeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    actual_failure: int = Field(ge=0, le=1)
+    feedback_source: Literal["demo", "observed"]
+
+
+class PredictionRecord(PredictionResponse):
+    prediction_id: str
+    predicted_at: str
+    readings: PredictionRequest
+    actual_failure: int | None = None
+    feedback_source: Literal["demo", "observed"] | None = None
+    feedback_at: str | None = None
+
+
+class PredictionHistory(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[PredictionRecord]
+
+
+class QualityGroup(BaseModel):
+    model_run_id: str
+    model_version: str | None
+    feedback_source: Literal["demo", "observed"]
+    decision_threshold: float
+    observations: int
+    failures: int
+    status: Literal["evaluated", "insufficient_classes"]
+    metrics: dict[str, float | int | None]
+
+
+class QualityReport(BaseModel):
+    total_predictions: int
+    labeled_predictions: int
+    unlabeled_predictions: int
+    groups: list[QualityGroup]
