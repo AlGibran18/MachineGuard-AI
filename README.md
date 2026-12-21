@@ -105,6 +105,10 @@ After an eligible shadow evaluation, record a reviewer decision with `python -m 
 
 Use `python3 docker/run_staging.py "$MACHINEGUARD_IMAGE" --source observed` to launch the approved feedback model through the isolated Compose staging API on port 8001. The launcher reverifies the approval and artifact, pins the exact model identity and checks API prediction parity before recording a healthy deployment. Staging rejects revoked, replaced or stale approvals and supports a verified rollback with `--rollback`. Use `--source demo --allow-demo` for synthetic testing. [Staging deployment guide](docs/STAGING_DEPLOYMENT.md)
 
+## Canary deployment and traffic splitting
+
+After a verified staging deployment, run `python3 docker/run_canary.py --source observed --percentage 10` to launch the isolated prediction gateway on port 8002. Use `--source demo --allow-demo` for a controlled demo project. Request IDs receive deterministic routing assignments, responses identify the serving model, and stale approvals, identity mismatches or Challenger failures latch routing back to the Champion. Prometheus records assignments, serving routes, alerts, latency, errors and fallbacks. [Canary deployment guide](docs/CANARY_DEPLOYMENT.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -162,7 +166,7 @@ MachineGuard-AI/
 ├── .github/workflows/retraining.yml # Retraining, feedback, shadow evaluation, and approval checks
 ├── .streamlit/config.toml         # Dashboard theme
 ├── Dockerfile                    # Image shared by model preparation, API, and dashboard
-├── compose.yaml                  # Benchmark and staging services, health checks, and model volume
+├── compose.yaml                  # Benchmark, staging, and optional canary services
 ├── data/
 │   ├── raw/                      # Original CSV, kept locally
 │   │   └── ai4i2020.csv.dvc        # DVC pointer for the benchmark CSV
@@ -179,6 +183,7 @@ MachineGuard-AI/
 │   ├── FEEDBACK_TRAINING.md        # Feedback snapshots and candidate evaluation
 │   ├── CONTROLLED_PROMOTION.md    # Human approval and staging governance
 │   ├── STAGING_DEPLOYMENT.md      # Pinned approved model staging and rollback
+│   ├── CANARY_DEPLOYMENT.md       # Traffic splitting, fallback, and monitoring
 │   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
@@ -203,6 +208,8 @@ MachineGuard-AI/
 │   ├── release_smoke.sh          # Verify upgrade, rollback, and disaster recovery
 │   ├── run_demo.py               # Verify and record release changes
 │   ├── run_staging.py            # Verify and record staging release changes
+│   ├── run_canary.py             # Launch a pinned canary gateway
+│   ├── canary_smoke.py            # Verify canary routing and Prometheus scrapes
 │   ├── staging_smoke.sh          # End-to-end approved staging lifecycle
 │   ├── run_demo.sh               # Start a published image by digest
 │   ├── security_audit.py         # Audit the local release image and generate its SBOM
@@ -238,6 +245,7 @@ MachineGuard-AI/
 │   ├── api/
 │   │   ├── app.py                 # FastAPI model startup and prediction endpoints
 │   │   ├── staging.py             # Isolated approved feedback model API
+│   │   ├── canary.py              # Approval-aware routing and fallback gateway
 │   │   ├── metrics.py             # Request, latency, and alert metrics
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/

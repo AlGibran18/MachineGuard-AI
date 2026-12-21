@@ -80,6 +80,22 @@ services:
       retries: 12
       start_period: 35s
 
+  canary-api:
+    image: *demo-image
+    pull_policy: never
+    profiles: [canary]
+    environment:
+      MACHINEGUARD_CANARY_CONFIG: "${MACHINEGUARD_CANARY_CONFIG:-}"
+    command: [python, -m, uvicorn, src.api.canary:app, --host, 0.0.0.0, --port, "8002"]
+    ports:
+      - "127.0.0.1:${MACHINEGUARD_CANARY_PORT:-8002}:8002"
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8002/health', timeout=15).close()"]
+      interval: 5s
+      timeout: 20s
+      retries: 12
+      start_period: 15s
+
   prometheus:
     image: prom/prometheus:v3.17.0
     profiles: [monitoring]

@@ -37,7 +37,7 @@ def check_response(prepared: dict, actual: dict) -> None:
         raise ValueError("The staging API prediction differs from the verified artifact probe.")
 
 
-def launch(compose: tuple[str, ...], image: str, source: str, allow_demo: bool, recorded: dict | None = None) -> dict:
+def prepare_release(compose: tuple[str, ...], image: str, source: str, allow_demo: bool, recorded: dict | None = None):
     if source not in ("demo", "observed") or (source == "demo") != allow_demo:
         raise ValueError("Use --allow-demo only for an isolated demo staging deployment.")
     revision = output("git", "rev-parse", "--verify", "HEAD")
@@ -57,6 +57,11 @@ def launch(compose: tuple[str, ...], image: str, source: str, allow_demo: bool, 
     prepared = json.loads(output(*command, env=env))
     if prepared["identity"]["model_source"] != source or (recorded and prepared["selection"] != recorded["selection"]):
         raise ValueError("Model preparation returned a different staging selection.")
+    return prepared, env, compose, revision
+
+
+def launch(compose: tuple[str, ...], image: str, source: str, allow_demo: bool, recorded: dict | None = None) -> dict:
+    prepared, env, compose, revision = prepare_release(compose, image, source, allow_demo, recorded)
     env["MACHINEGUARD_STAGING_SELECTION"] = json.dumps(prepared["selection"], separators=(",", ":"))
     try:
         subprocess.run((*compose, "up", "--no-build", "--no-deps", "--wait", "--wait-timeout", "180", "staging-api"),
