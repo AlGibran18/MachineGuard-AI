@@ -31,6 +31,7 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Champion-challenger and shadow evaluation — implemented | [Paired replay on independent labeled feedback](SHADOW_EVALUATION.md) | Verify independent prediction IDs and predictors, pinned model evidence, fixed thresholds, paired metrics and alert agreement, error isolation, and unchanged benchmark registry. |
 | Controlled feedback promotion — implemented | [Human approval journal and source-specific staging alias](CONTROLLED_PROMOTION.md) | Reproduce shadow evidence, reject weak or stale candidates, record human decisions, verify staging, and recover interrupted approval changes without modifying the benchmark champion. |
 | Approved feedback staging — implemented | [Digest-pinned staging API and deployment history](STAGING_DEPLOYMENT.md) | Verify the exact approval and artifact, compare API identity and prediction parity, block stale or revoked approvals, restore an approved prior release, and preserve the benchmark API. |
+| Canary traffic splitting — implemented | [Approval-aware canary gateway](CANARY_DEPLOYMENT.md) | Verify pinned backend identity, deterministic routing, live fallback, explicit rearming, Prometheus metrics and benchmark isolation. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 

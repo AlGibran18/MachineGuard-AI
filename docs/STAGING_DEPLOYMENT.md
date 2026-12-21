@@ -34,6 +34,8 @@ For a previously approved demo candidate, append `--source demo --allow-demo` in
 
 Use private Codespaces port forwarding for port 8001. Visit `/health` for readiness and the pinned identity, and `/docs` for the request schema and interactive prediction endpoint. The staging port can be changed with `MACHINEGUARD_STAGING_PORT` before launching. Staging predictions do not write to the operational feedback database.
 
+The [canary deployment workflow](CANARY_DEPLOYMENT.md) uses a recorded healthy staging release and serving Champion to route a configurable share of traffic through a separate gateway.
+
 The running staging API checks the current approval journal, alias, benchmark champion and candidate registry binding on health and prediction requests. A pending, revoked, stale or replaced approval returns 503. Startup also reproduces artifact and evaluation checks; it rejects a mismatched pinned selection. Reload the staging deployment after another candidate is approved. Normal container restart retains its pinned environment, or rerun the launcher to reverify and recreate it.
 
 ## Restore a previous healthy staging deployment

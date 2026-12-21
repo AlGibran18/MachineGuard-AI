@@ -1,0 +1,150 @@
+import json
+from collections import Counter
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from src.api.canary import CanaryConfig, assigned_route, create_app
+
+
+CHAMPION = {"model_run_id": "a" * 32, "model_version": "4", "decision_threshold": 0.5}
+CHALLENGER = {"model_run_id": "b" * 32, "model_version": "1", "decision_threshold": 0.6,
+              "registry_model": "machineguard-feedback-demo-candidate", "model_source": "demo",
+              "approval_run_id": "c" * 32, "deployment_id": "d" * 64}
+PAYLOAD = {"machine_type": "L", "air_temperature_k": 300.0, "process_temperature_k": 310.0,
+           "rotational_speed_rpm": 1500, "torque_nm": 40.0, "tool_wear_min": 100}
+
+
+def config(percentage=10):
+    return CanaryConfig(percentage=percentage, allow_demo=True, champion=CHAMPION, challenger=CHALLENGER)
+
+
+def request_for(route):
+    return next(f"test-{index}" for index in range(1000) if assigned_route(f"test-{index}", 10) == route)
+
+
+class Backends:
+    def __init__(self):
+        self.champion = CHAMPION.copy()
+        self.challenger = CHALLENGER.copy()
+        self.counts = Counter()
+        self.fail = None
+        self.predict_override = {}
+
+    def __call__(self, request):
+        route = "champion" if request.url.host == "api" else "challenger"
+        operation = request.url.path.lstrip("/")
+        self.counts[route, operation] += 1
+        identity = getattr(self, route)
+        if self.fail == (route, operation):
+            return httpx.Response(503, json={"detail": "Unavailable"})
+        if self.fail == (route, "timeout") and operation == "predict":
+            raise httpx.ReadTimeout("Simulated timeout", request=request)
+        if operation == "health":
+            return httpx.Response(200, json={"status": "ready", **{k: v for k, v in identity.items() if k != "decision_threshold"}})
+        assert json.loads(request.content) == PAYLOAD
+        prediction = {**identity, "failure_probability": 0.8, "alert": True}
+        if route == "champion":
+            prediction["prediction_id"] = "e" * 32
+        else:
+            prediction.update(self.predict_override)
+        return httpx.Response(200, json=prediction)
+
+
+def test_deterministic_distribution_and_full_response_identity():
+    assignments = Counter(assigned_route(f"sample-{n}", 10) for n in range(1000))
+    assert 70 < assignments["challenger"] < 130
+    assert all(assigned_route(f"sample-{n}", 0) == "champion" for n in range(100))
+    assert all(assigned_route(f"sample-{n}", 100) == "challenger" for n in range(100))
+    backends = Backends()
+    with TestClient(create_app(config(), httpx.MockTransport(backends))) as api:
+        primary = api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": request_for("champion")}).json()
+        assert primary["assigned_route"] == primary["served_route"] == "champion"
+        assert primary["model_source"] == "benchmark" and primary["prediction_id"] == "e" * 32
+        for _ in range(2):
+            shadow = api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": request_for("challenger")}).json()
+            assert shadow["assigned_route"] == shadow["served_route"] == "challenger"
+            assert all(shadow[key] == value for key, value in CHALLENGER.items())
+        assert api.get("/health").json()["challenger_enabled"] is True
+        metrics = api.get("/metrics").text
+        assert 'machineguard_canary_predictions_total{route="challenger"} 2.0' in metrics
+        assert 'machineguard_canary_alerts_total{route="champion"} 1.0' in metrics
+        assert 'machineguard_canary_backend_duration_seconds_count{backend="challenger",operation="predict",outcome="success"} 2.0' in metrics
+        before = backends.counts.copy()
+        assert api.post("/predict", json={}, headers={"X-Request-ID": "valid"}).status_code == 422
+        assert api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": "invalid request"}).status_code == 422
+        assert backends.counts == before
+
+
+@pytest.mark.parametrize("failure,reason", [("revoked", "challenger_unavailable"),
+                                            ("prediction", "challenger_unavailable"),
+                                            ("timeout", "challenger_unavailable"),
+                                            ("identity", "challenger_identity_mismatch"),
+                                            ("prediction_identity", "challenger_identity_mismatch"),
+                                            ("champion_changed", "champion_unverified")])
+def test_canary_latches_fallback_on_failure(failure, reason):
+    backends = Backends()
+    with TestClient(create_app(config(), httpx.MockTransport(backends))) as api:
+        if failure == "revoked":
+            backends.fail = ("challenger", "health")
+        elif failure == "prediction":
+            backends.fail = ("challenger", "predict")
+        elif failure == "timeout":
+            backends.fail = ("challenger", "timeout")
+        elif failure == "identity":
+            backends.challenger["approval_run_id"] = "f" * 32
+        elif failure == "prediction_identity":
+            backends.predict_override["model_run_id"] = "f" * 32
+        else:
+            backends.champion["model_version"] = "5"
+        request_id = request_for("challenger")
+        response = api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": request_id})
+        assert response.status_code == 200
+        assert response.json()["assigned_route"] == "challenger"
+        assert response.json()["served_route"] == "champion" and response.json()["fallback_reason"] == reason
+        attempts = {key: count for key, count in backends.counts.items() if key[0] == "challenger"}
+        backends.fail = None
+        backends.challenger = CHALLENGER.copy()
+        backends.predict_override.clear()
+        assert api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": request_id}).json()["served_route"] == "champion"
+        assert {key: count for key, count in backends.counts.items() if key[0] == "challenger"} == attempts
+        assert api.get("/health").json()["challenger_enabled"] is False
+        assert f'machineguard_canary_fallbacks_total{{reason="{reason}"}} 2.0' in api.get("/metrics").text
+
+
+def test_zero_weight_and_champion_failure_do_not_route_to_challenger():
+    backends = Backends()
+    with TestClient(create_app(config(0), httpx.MockTransport(backends))) as api:
+        assert api.post("/predict", json=PAYLOAD).json()["served_route"] == "champion"
+        assert not api.get("/health").json()["challenger_enabled"]
+        backends.fail = ("champion", "predict")
+        assert api.post("/predict", json=PAYLOAD).status_code == 503
+        assert not any(route == "challenger" for route, _ in backends.counts)
+        assert "machineguard_canary_prediction_errors_total 1.0" in api.get("/metrics").text
+
+
+def test_demo_configuration_and_startup_reject_wrong_model():
+    with pytest.raises(ValueError, match="canary source"):
+        with TestClient(create_app(config().model_copy(update={"allow_demo": False}), httpx.MockTransport(Backends()))):
+            pass
+    backends = Backends()
+    backends.challenger["deployment_id"] = "f" * 64
+    with pytest.raises(RuntimeError, match="not ready"):
+        with TestClient(create_app(config(), httpx.MockTransport(backends))):
+            pass
+
+
+def test_launcher_configuration_requires_serving_evaluation_champion(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "docker"))
+    from run_canary import configuration
+
+    prepared = {"selection": {"proof": {"champion": {"run_id": CHAMPION["model_run_id"],
+                "model_version": CHAMPION["model_version"], "decision_threshold": CHAMPION["decision_threshold"]}}},
+                "identity": {key: value for key, value in CHALLENGER.items() if key != "decision_threshold"},
+                "expected": {"decision_threshold": CHALLENGER["decision_threshold"]}}
+    primary = {"status": "ready", **CHAMPION}
+    assert configuration(prepared, primary, 10, True) == config().model_dump()
+    with pytest.raises(ValueError, match="serving Champion"):
+        configuration(prepared, {**primary, "model_version": "5"}, 10, True)

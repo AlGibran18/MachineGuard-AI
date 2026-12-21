@@ -5,9 +5,10 @@ image="${MACHINEGUARD_IMAGE:?Set the digest-pinned test image.}"
 source_checkout="$(git rev-parse --show-toplevel)"
 checkout="$(mktemp -d)"
 project="machineguard-staging-test-$$-$RANDOM"
-export COMPOSE_PROJECT_NAME="$project" MACHINEGUARD_DASHBOARD_PORT=0 MACHINEGUARD_STAGING_PORT=0
+export COMPOSE_PROJECT_NAME="$project" MACHINEGUARD_DASHBOARD_PORT=0 MACHINEGUARD_STAGING_PORT=0 MACHINEGUARD_CANARY_PORT=0
+export MACHINEGUARD_PROMETHEUS_PORT=0 MACHINEGUARD_GRAFANA_PORT=0 MACHINEGUARD_ALERTMANAGER_PORT=0
 
-compose() { docker compose --profile staging "$@"; }
+compose() { docker compose --profile staging --profile canary --profile monitoring "$@"; }
 cleanup() {
     local status=$?
     if [[ -f "$checkout/compose.yaml" ]]; then
@@ -28,11 +29,13 @@ approval() { state -m src.approve_feedback --source demo --allow-demo --store /s
 stage() { python3 docker/run_staging.py "$image" --source demo --allow-demo; }
 stage_status() { python3 docker/run_staging.py --status; }
 production() { compose exec -T dashboard python docker/smoke.py; }
+canary() { python3 docker/run_canary.py --source demo --allow-demo --percentage 10; }
+canary_check() { compose exec -T canary-api python - "$1" < docker/canary_smoke.py; }
 review=(--reviewer ci-reviewer --reason 'Controlled staging fixture')
 
 champion="$(state -m src.retrain_candidate --store /state/mlruns --data /workspace/data/raw/ai4i2020.csv \
     --repository /workspace --request-id staging-bootstrap --initialize-champion --promote | jq -er '.run_id')"
-bash docker/run_demo.sh "$image" --champion
+bash docker/run_demo.sh "$image" --champion --monitoring
 production_before="$(production)"
 
 if stage; then
@@ -77,6 +80,8 @@ shadow_a="$(shadow "$version_a")"
 approval approve --request-id approve-staging-a --shadow-run-id "$shadow_a" "${review[@]}"
 stage_a="$(stage)"
 jq -e --arg version "$version_a" '.identity.model_version == $version and .identity.model_source == "demo"' <<< "$stage_a"
+canary
+canary_check traffic
 
 blocked() {
     compose exec -T staging-api python - <<'PY'
@@ -101,19 +106,27 @@ version_b="$(train)"
 shadow_b="$(shadow "$version_b")"
 approval approve --request-id approve-staging-b --shadow-run-id "$shadow_b" "${review[@]}"
 blocked
+canary_check fallback
 stage_b="$(stage)"
 jq -e --arg version "$version_b" '.identity.model_version == $version' <<< "$stage_b"
 stage_status | jq -e --arg old "$version_a" --arg new "$version_b" '.previous.identity.model_version == $old and .last_healthy.identity.model_version == $new'
+canary_check fallback
+canary
+canary_check rearmed
 
 # The governance rollback restores eligibility before the deployment rollback selects that exact release.
 approval rollback --request-id restore-staging-approval "${review[@]}"
 blocked
+canary_check fallback
 restored="$(python3 docker/run_staging.py --rollback --allow-demo)"
 [[ "$(jq -cS '.selection' <<< "$restored")" == "$(jq -cS '.selection' <<< "$stage_a")" ]]
 echo 'Staging rollback restored the exact previously approved model.'
+canary
+canary_check rearmed
 
 approval revoke --request-id revoke-staging "${review[@]}"
 blocked
+canary_check fallback
 if stage; then
     echo 'Staging launched after approval was revoked.' >&2
     exit 1
@@ -124,3 +137,4 @@ approval rollback --request-id restore-revoked-staging "${review[@]}"
 [[ "$(jq -cS '.selection' <<< "$(stage)")" == "$(jq -cS '.selection' <<< "$stage_a")" ]]
 [[ "$(production)" == "$production_before" ]]
 echo 'Approved staging deployment, rollback, revocation and benchmark isolation passed.'
+echo 'Canary routing, approval-aware fallback, rearming and Prometheus monitoring passed.'

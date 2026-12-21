@@ -1,0 +1,79 @@
+"""Exercise canary routing, fallback and actual Prometheus scrapes in an isolated demo."""
+
+import hashlib
+import json
+import sys
+from collections import Counter
+from time import monotonic, sleep
+
+import httpx
+
+
+BASE = "http://127.0.0.1:8002"
+PROBE = {"machine_type": "L", "air_temperature_k": 300.0, "process_temperature_k": 310.0,
+         "rotational_speed_rpm": 1500, "torque_nm": 40.0, "tool_wear_min": 100}
+
+
+def assignment(request_id: str) -> str:
+    bucket = int.from_bytes(hashlib.sha256(request_id.encode()).digest()[:8], "big") % 100
+    return "challenger" if bucket < 10 else "champion"
+
+
+def scrape(expected: dict[str, float]) -> None:
+    deadline = monotonic() + 45
+    with httpx.Client(base_url="http://prometheus:9090", timeout=5, trust_env=False) as prom:
+        while monotonic() < deadline:
+            values = {}
+            for query in expected:
+                result = prom.get("/api/v1/query", params={"query": query}).raise_for_status().json()["data"]["result"]
+                values[query] = float(result[0]["value"][1]) if len(result) == 1 else -1
+            if values == expected:
+                return
+            sleep(1)
+    raise AssertionError(f"Prometheus canary metrics did not match: {values}")
+
+
+def main(mode: str) -> None:
+    with httpx.Client(base_url=BASE, timeout=20, trust_env=False) as client:
+        if mode == "traffic":
+            health = client.get("/health").raise_for_status().json()
+            assert health["configured_percentage"] == 10 and health["challenger_enabled"]
+            counts, alerts = Counter(), Counter()
+            for i in range(100):
+                request_id = f"canary-smoke-{i:03d}"
+                route = assignment(request_id)
+                result = client.post("/predict", json=PROBE, headers={"X-Request-ID": request_id}).raise_for_status().json()
+                assert result["request_id"] == request_id and result["assigned_route"] == result["served_route"] == route
+                assert result["alert"] == (result["failure_probability"] >= result["decision_threshold"])
+                identity = health[route]
+                assert result["model_run_id"] == identity["model_run_id"] and result["model_version"] == identity["model_version"]
+                if route == "challenger":
+                    assert result["approval_run_id"] == identity["approval_run_id"] and result["deployment_id"] == identity["deployment_id"]
+                counts[route] += 1
+                alerts[route] += int(result["alert"])
+            assert counts["champion"] > 0 and counts["challenger"] > 0
+            expected = {'up{job="machineguard-canary"}': 1, 'machineguard_canary_challenger_enabled{job="machineguard-canary"}': 1}
+            for route in ("champion", "challenger"):
+                for metric, value in (("assignments_total", counts[route]), ("predictions_total", counts[route]), ("alerts_total", alerts[route])):
+                    expected[f'machineguard_canary_{metric}{{job="machineguard-canary",route="{route}"}}'] = value
+                expected[f'machineguard_canary_backend_duration_seconds_count{{job="machineguard-canary",backend="{route}",operation="predict",outcome="success"}}'] = counts[route]
+                expected[f'machineguard_canary_backend_calls_total{{job="machineguard-canary",backend="{route}",operation="predict",outcome="error"}}'] = 0
+            scrape(expected)
+            print(json.dumps({"assignments": dict(counts), "alerts": dict(alerts), "prometheus_canary": "passed"}))
+            return
+        request_id = next(f"canary-check-{i}" for i in range(1000) if assignment(f"canary-check-{i}") == "challenger")
+        result = client.post("/predict", json=PROBE, headers={"X-Request-ID": request_id}).raise_for_status().json()
+        assert result["assigned_route"] == "challenger"
+        if mode == "fallback":
+            assert result["served_route"] == "champion" and result["fallback_reason"]
+            assert not client.get("/health").raise_for_status().json()["challenger_enabled"]
+            scrape({'machineguard_canary_challenger_enabled{job="machineguard-canary"}': 0})
+        elif mode == "rearmed":
+            assert result["served_route"] == "challenger"
+        else:
+            raise ValueError("Unknown smoke mode.")
+        print(json.dumps({"canary_mode": mode, "served_route": result["served_route"], "model_run_id": result["model_run_id"]}))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

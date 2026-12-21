@@ -1,0 +1,272 @@
+"""Route a controlled share of prediction traffic to a pinned, approved staging model."""
+
+import hashlib
+import json
+import os
+import re
+from contextlib import asynccontextmanager
+from threading import Lock
+from time import perf_counter
+from typing import Annotated, Literal
+from uuid import uuid4
+
+import httpx
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.api.schemas import HealthResponse, PredictionRequest, PredictionResponse
+
+
+BACKENDS = ("champion", "challenger")
+FALLBACK_REASONS = ("champion_unverified", "challenger_unavailable", "challenger_identity_mismatch")
+REQUEST_ID = r"[A-Za-z0-9._:-]{1,128}"
+RUN_ID = r"^[a-f0-9]{32}$"
+VERSION = r"^[1-9][0-9]*$"
+
+
+class ChampionIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    model_run_id: str = Field(pattern=RUN_ID)
+    model_version: str = Field(pattern=VERSION)
+    decision_threshold: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
+class ChallengerIdentity(ChampionIdentity):
+    registry_model: str
+    model_source: Literal["demo", "observed"]
+    approval_run_id: str = Field(pattern=RUN_ID)
+    deployment_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class CanaryConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    percentage: int = Field(ge=0, le=100)
+    allow_demo: bool = False
+    champion: ChampionIdentity
+    challenger: ChallengerIdentity
+
+    def check_source(self) -> None:
+        source = self.challenger.model_source
+        if ((source == "demo") != self.allow_demo
+                or self.challenger.registry_model != f"machineguard-feedback-{source}-candidate"):
+            raise ValueError("The canary source must match its approved registry and explicit demo setting.")
+
+
+class CanaryPrediction(PredictionResponse):
+    request_id: str
+    assigned_route: Literal["champion", "challenger"]
+    served_route: Literal["champion", "challenger"]
+    model_source: Literal["benchmark", "demo", "observed"]
+    fallback_reason: str | None = None
+    registry_model: str | None = None
+    approval_run_id: str | None = None
+    deployment_id: str | None = None
+
+
+def assigned_route(request_id: str, percentage: int) -> str:
+    bucket = int.from_bytes(hashlib.sha256(request_id.encode()).digest()[:8], "big") % 100
+    return "challenger" if bucket < percentage else "champion"
+
+
+class CanaryMetrics:
+    def __init__(self, percentage: int):
+        self.registry = CollectorRegistry()
+        self.assignments = Counter("machineguard_canary_assignments_total", "Original routing assignments.",
+                                   ("route",), registry=self.registry)
+        self.predictions = Counter("machineguard_canary_predictions_total", "Successful predictions by serving route.",
+                                   ("route",), registry=self.registry)
+        self.alerts = Counter("machineguard_canary_alerts_total", "Successful failure alerts by serving route.",
+                              ("route",), registry=self.registry)
+        self.calls = Counter("machineguard_canary_backend_calls_total", "Backend requests and errors.",
+                             ("backend", "operation", "outcome"), registry=self.registry)
+        self.latency = Histogram("machineguard_canary_backend_duration_seconds", "Backend request and validation latency.",
+                                 ("backend", "operation", "outcome"), registry=self.registry)
+        self.fallbacks = Counter("machineguard_canary_fallbacks_total", "Challenger assignments redirected to Champion.",
+                                 ("reason",), registry=self.registry)
+        self.errors = Counter("machineguard_canary_prediction_errors_total", "Predictions that could not be served.", registry=self.registry)
+        self.weight = Gauge("machineguard_canary_challenger_weight_percent", "Configured Challenger routing percentage.", registry=self.registry)
+        self.enabled = Gauge("machineguard_canary_challenger_enabled", "Whether Challenger routing is enabled.", registry=self.registry)
+        self.weight.set(percentage)
+        self.enabled.set(int(percentage > 0))
+        for route in BACKENDS:
+            self.assignments.labels(route)
+            self.predictions.labels(route)
+            self.alerts.labels(route)
+            for operation in ("health", "predict"):
+                for outcome in ("success", "error"):
+                    self.calls.labels(route, operation, outcome)
+                    self.latency.labels(route, operation, outcome)
+        for reason in FALLBACK_REASONS:
+            self.fallbacks.labels(reason)
+
+
+class BackendUnavailable(ValueError):
+    pass
+
+
+class IdentityMismatch(BackendUnavailable):
+    pass
+
+
+class CanaryRouter:
+    def __init__(self, config: CanaryConfig, client: httpx.Client, metrics: CanaryMetrics):
+        config.check_source()
+        self.config, self.client, self.metrics = config, client, metrics
+        self.urls = {"champion": "http://api:8000", "challenger": "http://staging-api:8001"}
+        self.disabled_reason = None
+        self.lock = Lock()
+
+    def call(self, backend: str, operation: str, payload: PredictionRequest | None = None, *, pinned: bool = False) -> dict:
+        start, outcome = perf_counter(), "error"
+        try:
+            url = f"{self.urls[backend]}/{operation}"
+            response = self.client.get(url) if payload is None else self.client.post(url, json=payload.model_dump())
+            response.raise_for_status()
+            body = response.json()
+            if not isinstance(body, dict):
+                raise BackendUnavailable("Backend response is not an object.")
+            schema = HealthResponse if operation == "health" else PredictionResponse
+            parsed = schema.model_validate(body, strict=True)
+            if not re.fullmatch(RUN_ID, parsed.model_run_id):
+                raise BackendUnavailable("Backend model run identity is invalid.")
+            if operation == "predict" and (not 0 <= parsed.decision_threshold <= 1
+                    or parsed.alert != (parsed.failure_probability >= parsed.decision_threshold)):
+                raise BackendUnavailable("Backend prediction decision is inconsistent.")
+            if pinned:
+                identity = getattr(self.config, backend).model_dump()
+                if operation == "health":
+                    identity.pop("decision_threshold")
+                if any(body.get(key) != value for key, value in identity.items()):
+                    raise IdentityMismatch("Backend identity does not match the pinned canary deployment.")
+            outcome = "success"
+            result = parsed.model_dump(exclude_none=True)
+            if backend == "challenger":
+                result.update(self.config.challenger.model_dump(exclude={"decision_threshold"}))
+            return result
+        except (httpx.HTTPError, ValueError, TypeError) as error:
+            if isinstance(error, BackendUnavailable):
+                raise
+            raise BackendUnavailable("Backend request or response failed validation.") from error
+        finally:
+            self.metrics.calls.labels(backend, operation, outcome).inc()
+            self.metrics.latency.labels(backend, operation, outcome).observe(perf_counter() - start)
+
+    def disable(self, reason: str) -> None:
+        if self.disabled_reason is None:
+            self.disabled_reason = reason
+            self.metrics.enabled.set(0)
+
+    def check_challenger(self) -> str | None:
+        try:
+            self.call("champion", "health", pinned=True)
+        except BackendUnavailable:
+            return "champion_unverified"
+        try:
+            self.call("challenger", "health", pinned=True)
+        except IdentityMismatch:
+            return "challenger_identity_mismatch"
+        except BackendUnavailable:
+            return "challenger_unavailable"
+        return None
+
+    def health(self) -> dict:
+        try:
+            champion = self.call("champion", "health")
+        except BackendUnavailable as error:
+            with self.lock:
+                self.disable("champion_unverified")
+            raise HTTPException(status_code=503, detail="Champion is unavailable.") from error
+        with self.lock:
+            if self.config.percentage and not self.disabled_reason:
+                reason = self.check_challenger()
+                if reason:
+                    self.disable(reason)
+            return {"status": "ready", "champion": champion, "challenger": self.config.challenger.model_dump(),
+                    "configured_percentage": self.config.percentage,
+                    "challenger_enabled": bool(self.config.percentage and not self.disabled_reason),
+                    "disabled_reason": self.disabled_reason}
+
+    def predict(self, payload: PredictionRequest, request_id: str) -> CanaryPrediction:
+        assigned = assigned_route(request_id, self.config.percentage)
+        self.metrics.assignments.labels(assigned).inc()
+        result = None
+        fallback = None
+        if assigned == "challenger":
+            with self.lock:
+                if not self.disabled_reason:
+                    reason = self.check_challenger()
+                    if reason:
+                        self.disable(reason)
+                    else:
+                        try:
+                            result = self.call("challenger", "predict", payload, pinned=True)
+                        except IdentityMismatch:
+                            self.disable("challenger_identity_mismatch")
+                        except BackendUnavailable:
+                            self.disable("challenger_unavailable")
+                        if result is not None:
+                            try:
+                                self.call("champion", "health", pinned=True)
+                            except BackendUnavailable:
+                                self.disable("champion_unverified")
+                                result = None
+                fallback = self.disabled_reason
+        route = "challenger" if result is not None else "champion"
+        if fallback:
+            self.metrics.fallbacks.labels(fallback).inc()
+        if result is None:
+            try:
+                result = self.call("champion", "predict", payload)
+            except BackendUnavailable as error:
+                with self.lock:
+                    self.disable("champion_unverified")
+                self.metrics.errors.inc()
+                raise HTTPException(status_code=503, detail="Champion prediction is unavailable.") from error
+            result["model_source"] = "benchmark"
+        self.metrics.predictions.labels(route).inc()
+        if result["alert"]:
+            self.metrics.alerts.labels(route).inc()
+        return CanaryPrediction(**result, request_id=request_id, assigned_route=assigned, served_route=route, fallback_reason=fallback)
+
+
+def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTransport | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        selected = config or CanaryConfig.model_validate(json.loads(os.environ["MACHINEGUARD_CANARY_CONFIG"]))
+        metrics = CanaryMetrics(selected.percentage)
+        with httpx.Client(timeout=5.0, transport=transport, trust_env=False) as client:
+            router = CanaryRouter(selected, client, metrics)
+            router.call("champion", "health", pinned=True)
+            if selected.percentage and router.check_challenger():
+                raise RuntimeError("The approved staging backend is not ready for canary traffic.")
+            app.state.router = router
+            yield
+
+    app = FastAPI(title="MachineGuard AI Canary", lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, error: RequestValidationError):
+        return JSONResponse(status_code=422, content={"detail": [{key: item[key] for key in ("loc", "msg", "type")} for item in error.errors()]})
+
+    @app.get("/health")
+    def health(request: Request) -> dict:
+        return request.app.state.router.health()
+
+    @app.post("/predict", response_model_exclude_none=True)
+    def predict(payload: PredictionRequest, request: Request,
+                request_id: Annotated[str | None, Header(alias="X-Request-ID", pattern=REQUEST_ID)] = None) -> CanaryPrediction:
+        if request_id is not None and not re.fullmatch(REQUEST_ID, request_id):
+            raise HTTPException(status_code=422, detail="Invalid request ID.")
+        return request.app.state.router.predict(payload, request_id or uuid4().hex)
+
+    @app.get("/metrics", include_in_schema=False)
+    def scrape(request: Request):
+        return Response(generate_latest(request.app.state.router.metrics.registry), media_type=CONTENT_TYPE_LATEST)
+
+    return app
+
+
+app = create_app()
