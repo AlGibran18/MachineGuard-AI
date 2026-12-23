@@ -46,7 +46,7 @@ def runtime(controller, monkeypatch):
         assert live["stopped"] == replay
         if replay and live["replay_error"]:
             raise ValueError("Stale review")
-        return {"rollout_id": rollout, "run_id": review}
+        return {"rollout_id": rollout, "run_id": review, "reviewed_percentage": config["percentage"]}
 
     monkeypatch.setattr(module, "prepare_config", prepare)
     monkeypatch.setattr(module, "launch_config", launch)
@@ -116,3 +116,53 @@ def test_unmanaged_gateway_cannot_advance(runtime):
     with pytest.raises(ValueError, match="one managed traffic step"):
         change(runtime, "advance", "advance", 25, "one")
     assert journal.history()[0]["state"] == "rejected"
+
+
+def test_final_traffic_requires_managed_chain_and_supports_final_rollback(runtime, monkeypatch):
+    module, journal, live = runtime
+    change(runtime, "initial", "start", 10)
+    monkeypatch.setattr(module, "production_context", lambda *args: ((), {}))
+    with pytest.raises(ValueError, match="managed 50%"):
+        change(runtime, "skip-final", "promote", 100, "three")
+    change(runtime, "second", "advance", 25, "one")
+    change(runtime, "third", "advance", 50, "two")
+    previous = module.final_chain(journal, live["health"])
+    assert [evidence["reviewed_percentage"] for evidence in previous] == [10, 25]
+    reviewed = [*previous, {"reviewed_percentage": 50, "rollout_id": live["health"]["rollout_id"], "run_id": "three"}]
+    selection = {"promotion_id": "c" * 32, "evidence": reviewed}
+    def final_command(compose, env, source, demo, action, *args):
+        if action == "verify":
+            assert not live["stopped"]
+            return reviewed
+        assert live["stopped"]
+        return {"after": selection if action == "promote" else None}
+    def deploy(*args):
+        live["health"] = {**health(100, "d" * 32), "promotion_id": selection["promotion_id"]}
+        live["stopped"] = False
+        return live["health"]
+    monkeypatch.setattr(module, "final_command", final_command)
+    monkeypatch.setattr(module, "launch_production", deploy)
+    monkeypatch.setattr(module, "restore_final", lambda *args: {**health(0, "e" * 32)})
+    promoted = change(runtime, "full", "promote", 100, "three")
+    assert promoted["health"]["promotion_id"] == selection["promotion_id"]
+    assert change(runtime, "full", "promote", 100, "three") == promoted
+    with pytest.raises(ValueError, match="rollback-final"):
+        change(runtime, "wrong-rollback", "rollback", 0)
+    assert change(runtime, "rollback", "rollback_final", 0)["health"]["configured_percentage"] == 0
+
+
+def test_final_deployment_failure_recovers_production_state(runtime, monkeypatch):
+    module, journal, live = runtime
+    change(runtime, "start", "start", 10)
+    change(runtime, "25", "advance", 25, "one")
+    change(runtime, "50", "advance", 50, "two")
+    evidence = [*module.final_chain(journal, live["health"]), {"reviewed_percentage": 50}]
+    monkeypatch.setattr(module, "production_context", lambda *args: ((), {}))
+    monkeypatch.setattr(module, "final_command", lambda *args: evidence if args[4] == "verify" else {"after": {"evidence": evidence}})
+    def fail(*args):
+        raise ValueError("Production health failed")
+    monkeypatch.setattr(module, "launch_production", fail)
+    monkeypatch.setattr(module, "recover_final", lambda *args, **kwargs: health(0, "e" * 32))
+    with pytest.raises(ValueError, match="rolled_back"):
+        change(runtime, "100", "promote", 100, "three")
+    assert journal.history()[0]["result"]["recovery_health"]["configured_percentage"] == 0

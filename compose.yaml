@@ -99,6 +99,28 @@ services:
       retries: 12
       start_period: 15s
 
+  production-api:
+    image: *demo-image
+    pull_policy: never
+    profiles: [production]
+    environment:
+      MACHINEGUARD_STAGING_SOURCE: "${MACHINEGUARD_PRODUCTION_SOURCE:-}"
+      MACHINEGUARD_STAGING_ALLOW_DEMO: "${MACHINEGUARD_PRODUCTION_ALLOW_DEMO:-0}"
+      MACHINEGUARD_STAGING_SELECTION: "${MACHINEGUARD_PRODUCTION_SELECTION:-}"
+      MACHINEGUARD_STAGING_STORE: /state/mlruns
+      MACHINEGUARD_STAGING_SNAPSHOTS: /state/feedback/snapshots
+      MACHINEGUARD_STAGING_DATA: /workspace/data/raw/ai4i2020.csv
+    command: [python, -m, uvicorn, src.api.production:app, --host, 0.0.0.0, --port, "8003"]
+    volumes:
+      - .:/workspace:ro
+      - model-state:/state
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8003/health', timeout=10).close()"]
+      interval: 5s
+      timeout: 15s
+      retries: 12
+      start_period: 35s
+
   prometheus:
     image: prom/prometheus:v3.17.0
     profiles: [monitoring]

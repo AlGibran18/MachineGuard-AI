@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api.canary import CanaryConfig, assigned_route, create_app
+from src.api.canary import CanaryConfig, FinalCanaryConfig, assigned_route, create_app
 
 
 CHAMPION = {"model_run_id": "a" * 32, "model_version": "4", "decision_threshold": 0.5}
@@ -128,6 +128,30 @@ def test_zero_weight_and_champion_failure_do_not_route_to_challenger():
         assert api.post("/predict", json=PAYLOAD).status_code == 503
         assert not any(route == "challenger" for route, _ in backends.counts)
         assert "machineguard_canary_prediction_errors_total 1.0" in api.get("/metrics").text
+
+
+def test_full_route_requires_final_identity_and_falls_back():
+    backends = Backends()
+    promotion_id = "f" * 32
+    backends.challenger["promotion_id"] = promotion_id
+    hosts = []
+    def transport(request):
+        hosts.append(request.url.host)
+        return backends(request)
+    with pytest.raises(ValueError, match="pinned final"):
+        with TestClient(create_app(config(100), httpx.MockTransport(transport))):
+            pass
+    full = FinalCanaryConfig(**config(100).model_dump(), promotion_id=promotion_id)
+    with TestClient(create_app(full, httpx.MockTransport(transport))) as api:
+        response = api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": request_for("champion")}).json()
+        assert response["assigned_route"] == response["served_route"] == "challenger"
+        assert response["promotion_id"] == promotion_id
+        assert api.get("/health").json()["promotion_id"] == promotion_id
+        assert "production-api" in hosts and "staging-api" not in hosts
+        backends.challenger["promotion_id"] = "e" * 32
+        fallback = api.post("/predict", json=PAYLOAD).json()
+        assert fallback["served_route"] == "champion" and fallback["assigned_route"] == "challenger"
+        assert "promotion_id" not in fallback and not api.get("/health").json()["challenger_enabled"]
 
 
 def test_demo_configuration_and_startup_reject_wrong_model():

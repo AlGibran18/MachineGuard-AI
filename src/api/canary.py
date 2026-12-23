@@ -59,6 +59,11 @@ class CanaryConfig(BaseModel):
             raise ValueError("The canary source must match its approved registry and explicit demo setting.")
 
 
+class FinalCanaryConfig(CanaryConfig):
+    percentage: Literal[100]
+    promotion_id: str = Field(pattern=RUN_ID)
+
+
 class CanaryPrediction(PredictionResponse):
     request_id: str
     assigned_route: Literal["champion", "challenger"]
@@ -68,6 +73,7 @@ class CanaryPrediction(PredictionResponse):
     registry_model: str | None = None
     approval_run_id: str | None = None
     deployment_id: str | None = None
+    promotion_id: str | None = None
     rollout_id: str | None = None
     canary_event_id: str | None = None
 
@@ -122,6 +128,8 @@ class CanaryRouter:
         config.check_source()
         self.config, self.client, self.metrics = config, client, metrics
         self.urls = {"champion": "http://api:8000", "challenger": "http://staging-api:8001"}
+        if isinstance(config, FinalCanaryConfig):
+            self.urls["challenger"] = "http://production-api:8003"
         self.disabled_reason = None
         self.lock = Lock()
 
@@ -143,6 +151,8 @@ class CanaryRouter:
                 raise BackendUnavailable("Backend prediction decision is inconsistent.")
             if pinned:
                 identity = getattr(self.config, backend).model_dump()
+                if backend == "challenger" and isinstance(self.config, FinalCanaryConfig):
+                    identity["promotion_id"] = self.config.promotion_id
                 if operation == "health":
                     identity.pop("decision_threshold")
                 if any(body.get(key) != value for key, value in identity.items()):
@@ -151,6 +161,8 @@ class CanaryRouter:
             result = parsed.model_dump(exclude_none=True)
             if backend == "challenger":
                 result.update(self.config.challenger.model_dump(exclude={"decision_threshold"}))
+                if isinstance(self.config, FinalCanaryConfig):
+                    result["promotion_id"] = self.config.promotion_id
             return result
         except (httpx.HTTPError, ValueError, TypeError) as error:
             if isinstance(error, BackendUnavailable):
@@ -190,10 +202,13 @@ class CanaryRouter:
                 reason = self.check_challenger()
                 if reason:
                     self.disable(reason)
-            return {"status": "ready", "champion": champion, "challenger": self.config.challenger.model_dump(),
-                    "configured_percentage": self.config.percentage,
-                    "challenger_enabled": bool(self.config.percentage and not self.disabled_reason),
-                    "disabled_reason": self.disabled_reason}
+            result = {"status": "ready", "champion": champion, "challenger": self.config.challenger.model_dump(),
+                      "configured_percentage": self.config.percentage,
+                      "challenger_enabled": bool(self.config.percentage and not self.disabled_reason),
+                      "disabled_reason": self.disabled_reason}
+            if isinstance(self.config, FinalCanaryConfig):
+                result["promotion_id"] = self.config.promotion_id
+            return result
 
     def predict(self, payload: PredictionRequest, request_id: str) -> CanaryPrediction:
         assigned = assigned_route(request_id, self.config.percentage)
@@ -241,7 +256,14 @@ class CanaryRouter:
 def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTransport | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        selected = config or CanaryConfig.model_validate(json.loads(os.environ["MACHINEGUARD_CANARY_CONFIG"]))
+        if config is None:
+            raw = json.loads(os.environ["MACHINEGUARD_CANARY_CONFIG"])
+            schema = FinalCanaryConfig if "promotion_id" in raw else CanaryConfig
+            selected = schema.model_validate(raw)
+        else:
+            selected = config
+        if selected.percentage == 100 and not isinstance(selected, FinalCanaryConfig):
+            raise ValueError("Full serving requires a pinned final production promotion.")
         metrics = CanaryMetrics(selected.percentage)
         with httpx.Client(timeout=5.0, transport=transport, trust_env=False) as client:
             router = CanaryRouter(selected, client, metrics)

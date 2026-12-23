@@ -9,7 +9,7 @@ MachineGuard starts a verified canary gateway at up to 10% Challenger traffic. E
 | Extended | 50% | 50% | Fresh independent 25% cohort review and explicit decision |
 | Rollback | 100% | 0% | Operator rollback, or recovery after a failed traffic transition |
 
-The configured share is a deterministic routing target. Actual traffic balance depends on request IDs. Each stage needs its own qualified observations. This workflow caps controlled Challenger traffic at 50%; a future model promotion workflow can address a full release. The policy applies to the supported launcher and assumes trusted Compose and MLflow operators with access to the project state.
+The configured share is a deterministic routing target. Actual traffic balance depends on request IDs. Each stage needs its own qualified observations. The progressive stages reach 50%; the separate [final production promotion](FINAL_MODEL_PROMOTION.md) verifies all three cohorts before full serving. The policy applies to the supported launcher and assumes trusted Compose and MLflow operators with access to the project state.
 
 ## Start, evaluate and advance
 
@@ -37,6 +37,8 @@ python3 docker/run_canary.py --source observed --percentage 50 \
   --review-run-id NEW_REVIEW_RUN_ID --request-id advance-50-001 \
   --reviewer reviewer-name --reason 'Reviewed independent outcomes at 25 percent'
 ```
+
+At 50%, collect another independent cohort before requesting [final production promotion](FINAL_MODEL_PROMOTION.md). The production registry and final rollback have their own decision history.
 
 For synthetic demonstrations, use `--source demo --allow-demo` for every launch, advance and rollback, and evaluate using `--allow-demo`. Demo review evidence can only advance a demo source. The identity and reason are operator-provided audit metadata. The separate observed outcome review and access controls remain part of the operational process.
 

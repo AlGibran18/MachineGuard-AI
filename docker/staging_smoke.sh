@@ -8,7 +8,7 @@ project="machineguard-staging-test-$$-$RANDOM"
 export COMPOSE_PROJECT_NAME="$project" MACHINEGUARD_DASHBOARD_PORT=0 MACHINEGUARD_STAGING_PORT=0 MACHINEGUARD_CANARY_PORT=0
 export MACHINEGUARD_PROMETHEUS_PORT=0 MACHINEGUARD_GRAFANA_PORT=0 MACHINEGUARD_ALERTMANAGER_PORT=0
 
-compose() { docker compose --profile staging --profile canary --profile monitoring "$@"; }
+compose() { docker compose --profile staging --profile canary --profile monitoring --profile production "$@"; }
 cleanup() {
     local status=$?
     if [[ -f "$checkout/compose.yaml" ]]; then
@@ -34,6 +34,9 @@ promote_traffic() { python3 docker/run_canary.py --source demo --allow-demo --pe
     --review-run-id "$2" --request-id "$3" --reviewer ci-reviewer --reason 'Controlled traffic promotion fixture'; }
 rollback_traffic() { python3 docker/run_canary.py --source demo --allow-demo --rollback \
     --request-id "$1" --reviewer ci-reviewer --reason 'Controlled Champion rollback fixture'; }
+rollback_final() { python3 docker/run_canary.py --source demo --allow-demo --rollback-final \
+    --request-id "$1" --reviewer ci-reviewer --reason 'Final release rollback fixture'; }
+final_status() { state -m src.final_promotion status --source demo --allow-demo --store /state/mlruns; }
 canary_check() { compose exec -T canary-api python - "$1" < docker/canary_smoke.py; }
 outcome_check() { compose exec -T canary-api python - "$1" < docker/canary_outcome_smoke.py; }
 rollout_review() { state -m src.evaluate_canary --rollout-id "$1" --database /state/canary/events.sqlite3 \
@@ -124,9 +127,49 @@ fi
 [[ "$(outcome_check partial | jq -er '.rollout_id')" == "$cohort_25" ]]
 [[ "$(outcome_check complete | jq -er '.rollout_id')" == "$cohort_25" ]]
 review_25="$(rollout_review "$cohort_25" | jq -er '.run_id')"
-promote_traffic 50 "$review_25" promote-50 | jq -e --arg old "$cohort_25" '.configured_percentage == 50 and .rollout_id != $old and .traffic_change.evidence.reviewed_percentage == 25'
-rollback_traffic rollback-promoted | jq -e '.configured_percentage == 0 and (.challenger_enabled | not)'
+promoted_50="$(promote_traffic 50 "$review_25" promote-50)"
+cohort_50="$(jq -er --arg old "$cohort_25" 'select(.configured_percentage == 50 and .rollout_id != $old and .traffic_change.evidence.reviewed_percentage == 25) | .rollout_id' <<< "$promoted_50")"
+if promote_traffic 100 "$review_25" rejected-final-old; then
+    echo 'Final promotion reused a review from the previous stage.' >&2
+    exit 1
+fi
+[[ "$(outcome_check partial | jq -er '.rollout_id')" == "$cohort_50" ]]
+if final_partial="$(rollout_review "$cohort_50")"; then
+    echo 'Incomplete final cohort passed unexpectedly.' >&2
+    exit 1
+else
+    [[ "$?" == 1 ]]
+fi
+if promote_traffic 100 "$(jq -er '.run_id' <<< "$final_partial")" rejected-final-partial; then
+    echo 'A partial final cohort enabled full traffic.' >&2
+    exit 1
+fi
+[[ "$(outcome_check complete | jq -er '.rollout_id')" == "$cohort_50" ]]
+review_50="$(rollout_review "$cohort_50" | jq -er '.run_id')"
+final_release="$(promote_traffic 100 "$review_50" promote-final)"
+jq -e --arg version "$version_a" '.configured_percentage == 100 and .challenger.model_version == $version and (.promotion_id | length == 32)' <<< "$final_release"
+final_status | jq -e --arg version "$version_a" '.alias_version == $version and .selection.evidence[2].reviewed_percentage == 50 and .pending == null'
+canary_check final
+python3 docker/recovery.py backup backups/final-promotion.zip
+python3 - <<'PY'
+import tarfile
+import zipfile
+
+with zipfile.ZipFile('backups/final-promotion.zip') as backup:
+    with backup.open('model-state.tar.gz') as payload, tarfile.open(fileobj=payload, mode='r|gz') as archive:
+        assert any(member.name == 'mlruns/final-promotions.db' and member.isfile() for member in archive)
+PY
+[[ "$(jq -cS . <<< "$(promote_traffic 100 "$review_50" promote-final)")" == "$(jq -cS . <<< "$final_release")" ]]
+approval revoke --request-id revoke-staging-during-production "${review[@]}"
+canary_check final
+approval rollback --request-id restore-staging-during-production "${review[@]}"
+compose stop production-api
+canary_check fallback
+rollback_final rollback-promoted | jq -e '.configured_percentage == 0 and (.challenger_enabled | not)'
+final_status | jq -e '.alias_version == null and .selection == null and .pending == null'
 canary_check champion-only
+[[ "$(production)" == "$production_before" ]]
+echo 'Final production promotion, source registry binding, staging independence, live fallback and final rollback passed.'
 python3 docker/run_canary.py --history | jq -e '[.items[] | select(.state == "applied" and .request.action == "advance")] | (length == 2 and .[0].request.percentage == 50 and .[1].request.percentage == 25)'
 echo 'Progressive traffic promotion, evidence replay, independent cohorts, idempotency and rollback passed.'
 canary 10

@@ -22,7 +22,8 @@ EVIDENCE = "evidence/canary-rollout-review.json"
 
 def verify_review(database: Path, run_id: str, rollout_id: str, config: CanaryConfig, store: Path,
                   snapshots: Path, benchmark: Path, repository: Path, *, replay: bool,
-                  previous_rollout_id: str | None = None) -> dict:
+                  previous_rollout_id: str | None = None, prior_rollout_ids: tuple[str, ...] = (),
+                  historical: bool = False) -> dict:
     if not re.fullmatch(RUN_ID, run_id) or not re.fullmatch(RUN_ID, rollout_id):
         raise ValueError("Use valid MLflow review and active rollout IDs.")
     config.check_source()
@@ -31,7 +32,7 @@ def verify_review(database: Path, run_id: str, rollout_id: str, config: CanaryCo
     run = client.get_run(run_id)
     experiment = client.get_experiment(run.info.experiment_id)
     age = int(time() * 1000) - (run.info.end_time or 0)
-    if (run.info.status != "FINISHED" or not 0 <= age <= MAX_REVIEW_AGE_MS
+    if (run.info.status != "FINISHED" or age < 0 or (not historical and age > MAX_REVIEW_AGE_MS)
             or experiment.name != f"MachineGuard AI / canary outcome {source}"
             or run.data.tags.get("evaluation.scope") != PROTOCOL
             or run.data.tags.get("canary.decision") != "advance_rollout_review"):
@@ -52,10 +53,11 @@ def verify_review(database: Path, run_id: str, rollout_id: str, config: CanaryCo
             or rollout["configuration_sha256"] != report["configuration_sha256"]
             or digest({"rollout": rollout, "events": events}) != report["snapshot_sha256"]):
         raise ValueError("Canary outcomes changed after review. Evaluate the current cohort again.")
-    if previous_rollout_id:
-        previous, previous_events = journal.snapshot(previous_rollout_id)
-        if (previous["source"] != source or previous_rollout_id == rollout_id
-                or previous["configuration"] != {**config.model_dump(), "percentage": 10}):
+    earlier = (previous_rollout_id,) if previous_rollout_id else prior_rollout_ids
+    for old_id, percentage in zip(earlier, (10, 25)):
+        previous, previous_events = journal.snapshot(old_id)
+        if (previous["source"] != source or old_id == rollout_id
+                or previous["configuration"] != {**config.model_dump(), "percentage": percentage}):
             raise ValueError("The prior traffic stage does not belong to this rollout sequence.")
         for key in ("request_id", "predictor_sha256"):
             if {event[key] for event in events} & {event[key] for event in previous_events}:
