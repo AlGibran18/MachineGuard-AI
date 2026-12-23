@@ -53,6 +53,7 @@ flowchart LR
 | Final model promotion | Verify the three independent managed cohorts, record the source-specific production alias and release decision, serve through an internal pinned backend, and restore a previous verified release or the benchmark fallback. | [Final model promotion](FINAL_MODEL_PROMOTION.md) |
 | Anomaly detection | Fit Isolation Forest and its threshold using training rows without recorded failures. Compare its validation alerts with fixed XGBoost alerts. | [Detector](../src/anomaly/isolation_forest.py) · [Validation report](../reports/ISOLATION_FOREST_VALIDATION.md) |
 | Explainability | Use the fitted feature names from the verified XGBoost artifact. Reconstruct validation margins with TreeSHAP and report global and individual contributions. | [TreeSHAP report](../reports/XGBOOST_EXPLAINABILITY.md) |
+| Analysis serving | Persist the detector under a verified registry alias. Return anomaly results and explanations that reproduce the score of the model that served the request. | [Analysis API](INFERENCE_API.md#analyze-an-observation) · [Detector artifact](../src/anomaly/artifacts.py) |
 | Serving | At startup, check the verified run and artifact digests. Keep the fitted pipeline in memory and return predictions with its threshold and run ID. | [FastAPI contract](INFERENCE_API.md) |
 | Dashboard | Send form readings to the API and show readiness, prediction details, and request errors in the browser. | [Streamlit setup](DASHBOARD.md) |
 | API monitoring | Export request counts, response duration, and prediction alerts. Prometheus scrapes the API on the Compose network. | [Monitoring guide](MONITORING.md) |
@@ -74,17 +75,19 @@ flowchart LR
     Registry --> API["FastAPI inference"]
     Input["Validated operating readings"] --> API
     API --> UI["Streamlit dashboard"]
+    Training --> Detector["Verified reference detector"]
+    Detector --> API
     API --> Anomaly["Isolation Forest score"]
-    API --> Explanation["SHAP explanation"]
-    Anomaly --> UI
-    Explanation --> UI
+    API --> Explanation["Explanation of the served score"]
+    Anomaly -. Planned .-> UI
+    Explanation -. Planned .-> UI
     API --> Operations["Serving metrics"]
     Data --> Drift["Batch feature and score drift report"]
     Tracking --> Drift
 ```
 
 - **Artifact contract.** Store the fitted preprocessing pipeline with the classifier. Record the feature schema, dataset version and SHA-256, source commit, dependency versions, evaluation split, and decision threshold. Check that the serialized artifact reproduces the local pipeline predictions.
-- **Inference contract.** Validate the same six input features at the API boundary. Return the model identifier, threshold, and failure score. Anomaly scores describe a separate task. Explainability attaches to the versioned supervised pipeline.
+- **Inference contract.** Validate the same six input features at the API boundary. Return the model identifier, threshold, and failure score. Anomaly scores describe a separate task. An explanation comes from the pipeline that produced the score and must reproduce it.
 - **Runtime contract.** Package the local demo with Docker Compose. Check startup, health, and a representative inference request. Keep runtime files and credentials outside Git.
 - **Monitoring contract.** Measure service health, latency, and errors alongside feature and score drift. Estimate post-deployment model quality only when labeled outcomes are available.
 

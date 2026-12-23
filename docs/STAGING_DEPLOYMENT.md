@@ -38,6 +38,8 @@ The [canary deployment workflow](CANARY_DEPLOYMENT.md) uses a recorded healthy s
 
 The running staging API checks the current approval journal, alias, benchmark champion and candidate registry binding on health and prediction requests. A pending, revoked, stale or replaced approval returns 503. Startup also reproduces artifact and evaluation checks; it rejects a mismatched pinned selection. Reload the staging deployment after another candidate is approved. Normal container restart retains its pinned environment, or rerun the launcher to reverify and recreate it.
 
+The staging API also provides `POST /explain` and `POST /analyze` for the pinned model. Both check the approval in the same way as `/predict`. [Analysis responses](INFERENCE_API.md#analyze-an-observation)
+
 ## Restore a previous healthy staging deployment
 
 Restore the exact previous approval through the [controlled approval workflow](CONTROLLED_PROMOTION.md) first, when the alias has changed. Then run:

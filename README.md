@@ -28,6 +28,8 @@ See the [tree comparison](reports/TREE_MODEL_COMPARISON.md) and [XGBoost compari
 
 **Model explanations.** TreeSHAP explains the verified XGBoost artifact on all **1,500 validation observations**. Torque, tool wear, and rotational speed had the largest mean absolute contributions. The [explainability report](reports/XGBOOST_EXPLAINABILITY.md) shows the feature ranking, three individual predictions, and the reconstruction checks.
 
+**Anomaly and explanation API.** FastAPI serves the persisted detector and explains each score with the model that produced it. `POST /analyze` returns the prediction, its explanation, and the separate anomaly result in one response. [Request examples and response fields](docs/INFERENCE_API.md#analyze-an-observation)
+
 ## Getting started
 
 Use Python 3.12 and restore the original CSV with `python -m src.data.restore_ai4i`. The command checks the benchmark SHA-256 and writes the CSV to `data/raw/ai4i2020.csv`. The dev container installs the locked benchmark dependencies. In a local Python 3.12 environment, run these commands from the repository root.
@@ -53,6 +55,7 @@ python -m src.compare_boosting
 | Verify a saved MLflow run | `python -m src.verify_model_artifact --run-id RUN_ID` | [Validation score and alert parity](docs/EXPERIMENT_TRACKING.md#verify-a-saved-model) |
 | Compare anomaly and failure alerts | `python -m src.evaluate_anomalies` | [Isolation Forest threshold and validation alert overlap](reports/ISOLATION_FOREST_VALIDATION.md) |
 | Explain a verified XGBoost run | `python -m src.explain_predictions --run-id RUN_ID` | [TreeSHAP feature ranking, example predictions, and additivity checks](reports/XGBOOST_EXPLAINABILITY.md) |
+| Prepare the anomaly detector for serving | `python -m src.prepare_detector` | [Verified detector artifact and `reference` alias](docs/INFERENCE_API.md#anomaly-detector-artifact) |
 | Measure batch drift for a verified XGBoost run | `python -m src.monitor_drift --run-id RUN_ID` | [Feature and score distances, alert counts, and distribution plots](reports/DRIFT_MONITORING.md) |
 | Serve a verified XGBoost run | `python -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000` | [FastAPI setup and prediction contract](docs/INFERENCE_API.md) |
 | Open the prediction dashboard | `python -m streamlit run src/dashboard/app.py` | [Local and Codespaces dashboard setup](docs/DASHBOARD.md) |
@@ -76,6 +79,15 @@ Deploy a registry champion from the Compose model volume with `bash docker/run_d
 ## Inference API
 
 FastAPI loads a finished, verified MLflow model at startup and keeps the fitted pipeline in memory. `GET /health` reports readiness and the run ID. `POST /predict` validates six AI4I features and returns the failure probability, alert decision, threshold, and model run ID. Set `MACHINEGUARD_MODEL_RUN_ID` before starting Uvicorn. [Local setup and request examples](docs/INFERENCE_API.md)
+
+| Endpoint | Result |
+| --- | --- |
+| `POST /predict` | Failure score, alert, threshold, and model identity |
+| `POST /explain` | The same score with verified contributions from the serving model |
+| `POST /detect-anomaly` | Isolation Forest score, threshold, flag, and detector identity |
+| `POST /analyze` | Prediction, explanation, and anomaly result in one response |
+
+XGBoost explanations use exact TreeSHAP, and Logistic Regression explanations use coefficient contributions to the log-odds. The API withholds an explanation that does not reproduce the served score. Through the canary gateway, `/analyze` explains the backend that served the request, including after a fallback.
 
 ## Dashboard
 
@@ -214,6 +226,7 @@ MachineGuard-AI/
 ├── docker/
 │   ├── check_alert_delivery.py   # Verify the webhook receives firing and recovery events
 │   ├── check_operational_alert.py # Verify Prometheus alert state transitions
+│   ├── analysis_smoke.py          # Verify anomaly, explanation, and analysis responses
 │   ├── feedback_smoke.py          # Verify feedback and quality after service transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
@@ -258,9 +271,11 @@ MachineGuard-AI/
 │   └── shap_importance.png
 ├── src/
 │   ├── anomaly/
+│   │   ├── artifacts.py           # Detector bundle, registry alias, and verification
 │   │   └── isolation_forest.py    # Detector and training reference threshold
 │   ├── api/
-│   │   ├── app.py                 # FastAPI model startup and prediction endpoints
+│   │   ├── analysis.py            # Anomaly and explanation responses
+│   │   ├── app.py                 # FastAPI model startup and inference endpoints
 │   │   ├── staging.py             # Isolated approved feedback model API
 │   │   ├── production.py          # Internal final promoted feedback model API
 │   │   ├── canary.py              # Approval-aware routing and fallback gateway
@@ -284,8 +299,9 @@ MachineGuard-AI/
 │   │   ├── deployment.py         # Pin the registry version and gate evidence
 │   │   ├── boosting.py            # Fixed CPU XGBoost pipeline
 │   │   ├── evaluation.py          # Cross-validation, thresholds, and metrics
-│   │   ├── explainability.py       # TreeSHAP contributions and margin checks
+│   │   ├── explainability.py       # TreeSHAP and linear contributions
 │   │   ├── forest.py              # Random Forest reference pipeline
+│   │   ├── margins.py             # Margin and score reconstruction checks
 │   │   └── logistic.py            # Reference model pipeline
 │   ├── monitoring/
 │   │   ├── drift.py               # Paired torque simulation and distribution metrics
@@ -305,6 +321,7 @@ MachineGuard-AI/
 │   ├── export_feedback.py         # CLI for source-specific labeled feedback exports
 │   ├── explain_predictions.py     # CLI for global and individual explanations
 │   ├── monitor_drift.py           # CLI for the reproducible batch drift report
+│   ├── prepare_detector.py        # CLI for the served anomaly detector artifact
 │   ├── retrain_candidate.py       # CLI for verified candidate retraining and evaluation
 │   ├── model_registry.py         # CLI for the MLflow registry and promotion gate
 │   ├── staging_deployment.py     # Verify, pin, and probe approved staging candidates
@@ -331,7 +348,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI verifies API metrics with demo traffic. The batch drift report measures input and score distributions with the verified model. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI verifies API metrics with demo traffic. The anomaly and explanation endpoints are ready for the planned dashboard enhancement. The batch drift report measures input and score distributions with the verified model. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Dataset and license
 

@@ -29,6 +29,14 @@ Every prediction preserves the typed operating-reading schema and score, alert a
 
 The persistent [canary outcome journal and rollout review gate](CANARY_OUTCOME_EVALUATION.md) records a unique event and rollout ID for each attempt. Submit independently observed outcomes against these event IDs to evaluate traffic cohorts and document a rollout decision.
 
+## Analyze traffic
+
+`POST /analyze` accepts the same body and `X-Request-ID` header as `/predict`. It returns `prediction` with the routing and model identity, plus `explanation` and `anomaly`.
+
+The prediction and explanation come from one response of the backend that served the request. After a fallback, the explanation describes the Champion. The gateway recomputes the margin and score before returning an explanation. If they differ, it omits `explanation` and sets `explanation_error` while keeping the route active.
+
+Each call creates one journal event and counts toward rollout evaluation in the same way as `/predict`. The journal stores the prediction without the explanation. The anomaly result comes from the benchmark API's AI4I detector and is requested after the prediction latency is recorded. [Response fields](INFERENCE_API.md#analyze-an-observation)
+
 ## Approval-aware fallback
 
 Before forwarding a Challenger assignment, the gateway checks that the active Champion and staging identities match the approved comparison. The staging API independently verifies approval and registry binding during prediction. The gateway also validates the returned score, threshold, alert and identity. A backend timeout, rejected request, unavailable approval, or identity mismatch disables further Challenger routing for that gateway process and redirects the assignment to the Champion. A change in the serving Champion identity has the same effect. If the Champion prediction is unavailable, the gateway responds with HTTP 503.

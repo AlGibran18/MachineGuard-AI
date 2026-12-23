@@ -15,12 +15,21 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from src.anomaly.artifacts import load_reference_detector
+from src.api.analysis import detect, explain, logger
 from src.api.metrics import ApiMetrics
-from src.api.schemas import FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse, QualityReport
+from src.api.schemas import (
+    DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, AnalysisResponse, AnomalyResponse, ExplainedPrediction,
+    FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
+    QualityReport,
+)
 from src.models.artifacts import ModelArtifact, load_serving_artifact
 from src.models.deployment import ModelSelection, verify_registry_binding
 from src.monitoring.feedback import FeedbackConflict, FeedbackStore, PredictionNotFound
 from src.track_experiment import tracking_uri
+
+
+OBSERVED_ROUTES = ("/health", "/predict", "/analyze", "/explain", "/detect-anomaly")
 
 
 def create_app() -> FastAPI:
@@ -52,6 +61,12 @@ def create_app() -> FastAPI:
         except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
             raise RuntimeError(f"Could not load verified MLflow run {selection.run_id}. {error}") from error
         app.state.selection = selection
+        try:
+            app.state.detector = load_reference_detector(client)
+        except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
+            # The detector is independent of the classifier, so failure predictions stay available.
+            logger.warning("Anomaly detection is unavailable. %s", error)
+            app.state.detector = None
         feedback = FeedbackStore(Path(os.getenv("MACHINEGUARD_PREDICTION_DB", str(store / "predictions.sqlite3"))))
         try:
             feedback.initialize()
@@ -63,6 +78,7 @@ def create_app() -> FastAPI:
         finally:
             del app.state.artifact
             del app.state.selection
+            del app.state.detector
             del app.state.feedback
 
     app = FastAPI(title="MachineGuard AI", lifespan=lifespan)
@@ -71,7 +87,7 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def observe_requests(request: Request, call_next) -> Response:
         route = request.url.path
-        if route not in ("/health", "/predict"):
+        if route not in OBSERVED_ROUTES:
             return await call_next(request)
 
         started = perf_counter()
@@ -102,21 +118,54 @@ def create_app() -> FastAPI:
         selection: ModelSelection = request.app.state.selection
         return HealthResponse(status="ready", model_run_id=selection.run_id, model_version=selection.model_version)
 
-    @app.post("/predict", response_model_exclude_none=True)
-    def predict(payload: PredictionRequest, request: Request) -> PredictionResponse:
+    def score(payload: PredictionRequest, request: Request) -> PredictionResponse:
         artifact: ModelArtifact = request.app.state.artifact
         probability = float(artifact.pipeline.predict_proba(payload.to_model_input())[0, 1])
-        prediction = PredictionResponse(
+        return PredictionResponse(
             failure_probability=probability,
             alert=probability >= artifact.threshold,
             decision_threshold=artifact.threshold,
             model_run_id=request.app.state.selection.run_id,
             model_version=request.app.state.selection.model_version,
         )
+
+    def record(payload: PredictionRequest, request: Request, prediction: PredictionResponse) -> PredictionResponse:
         prediction = request.app.state.feedback.record(payload, prediction)
         if prediction.alert:
             metrics.alerts.inc()
         return prediction
+
+    @app.post("/predict", response_model_exclude_none=True)
+    def predict(payload: PredictionRequest, request: Request) -> PredictionResponse:
+        return record(payload, request, score(payload, request))
+
+    @app.post("/detect-anomaly")
+    def detect_anomaly(payload: PredictionRequest, request: Request) -> AnomalyResponse:
+        if request.app.state.detector is None:
+            raise HTTPException(status_code=503, detail=DETECTOR_UNAVAILABLE)
+        return detect(request.app.state.detector, payload)
+
+    @app.post("/explain", response_model_exclude_none=True)
+    def explain_prediction(payload: PredictionRequest, request: Request) -> ExplainedPrediction:
+        prediction = score(payload, request)
+        explanation = explain(request.app.state.artifact, payload, prediction.failure_probability)
+        if explanation is None:
+            raise HTTPException(status_code=503, detail=EXPLANATION_UNAVAILABLE)
+        return ExplainedPrediction(**prediction.model_dump(), explanation=explanation)
+
+    @app.post("/analyze", response_model_exclude_none=True)
+    def analyze(payload: PredictionRequest, request: Request) -> AnalysisResponse:
+        prediction = score(payload, request)
+        explanation = explain(request.app.state.artifact, payload, prediction.failure_probability)
+        detector = request.app.state.detector
+        anomaly = detect(detector, payload) if detector is not None else None
+        return AnalysisResponse(
+            prediction=record(payload, request, prediction),
+            explanation=explanation,
+            explanation_error=None if explanation else EXPLANATION_UNAVAILABLE,
+            anomaly=anomaly,
+            anomaly_error=None if anomaly else DETECTOR_UNAVAILABLE,
+        )
 
     @app.get("/predictions")
     def prediction_history(
