@@ -21,10 +21,20 @@ def summarize(report: dict, image_id: str) -> dict:
 
     severity = Counter({name: 0 for name in ("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL")})
     critical = []
+    high = {}
     for result in results:
         for vulnerability in result.get("Vulnerabilities") or []:
             level = vulnerability["Severity"].upper()
             severity[level] += 1
+            if level == "HIGH":
+                # One vulnerability is reported once per affected package, so group the rows by identifier.
+                finding = high.setdefault(vulnerability["VulnerabilityID"], {
+                    "id": vulnerability["VulnerabilityID"], "type": result["Type"], "packages": set(),
+                    "fixed_versions": set(), "status": vulnerability.get("Status"),
+                })
+                finding["packages"].add(vulnerability["PkgName"])
+                if (vulnerability.get("FixedVersion") or "").strip():
+                    finding["fixed_versions"].add(vulnerability["FixedVersion"].strip())
             if level == "CRITICAL":
                 critical.append({
                     "id": vulnerability["VulnerabilityID"],
@@ -35,10 +45,17 @@ def summarize(report: dict, image_id: str) -> dict:
                     "status": vulnerability.get("Status"),
                 })
     fixable_critical = [finding for finding in critical if finding["fixed_version"]]
+    high_findings = [
+        {**finding, "packages": sorted(finding["packages"]), "fixed_versions": sorted(finding["fixed_versions"])}
+        for _, finding in sorted(high.items())
+    ]
     return {
         "os_packages": os_packages,
         "python_packages": python_packages,
         "findings_by_severity": dict(severity),
+        "unique_high_vulnerabilities": len(high_findings),
+        "fixable_high": [finding["id"] for finding in high_findings if finding["fixed_versions"]],
+        "high_findings": high_findings,
         "critical_findings": critical,
         "fixable_critical": fixable_critical,
         "passed": not fixable_critical,

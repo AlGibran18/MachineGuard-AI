@@ -3,3 +3,5 @@
 mlflow==3.18.1
 # MLflow's SQL store uses an ORM loader deprecated in SQLAlchemy 2.1.
 sqlalchemy<2.1
+# Reads the source commit and working tree state, so the image does not need the git package.
+dulwich==1.2.22

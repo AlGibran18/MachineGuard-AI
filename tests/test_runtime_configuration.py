@@ -1,0 +1,47 @@
+import re
+import tomllib
+from pathlib import Path
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPOSE = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
+SERVICES = COMPOSE["services"]
+APPLICATION = {name: service for name, service in SERVICES.items() if service["image"] == COMPOSE["x-demo-image"]}
+
+
+def test_published_ports_are_limited_to_the_host_loopback_interface():
+    ports = {name: service["ports"] for name, service in SERVICES.items() if "ports" in service}
+    assert set(ports) == {"dashboard", "staging-api", "canary-api", "prometheus", "grafana", "alertmanager"}
+    assert all(port.startswith("127.0.0.1:") for published in ports.values() for port in published)
+
+
+def test_application_services_run_with_restricted_privileges():
+    assert set(APPLICATION) == {
+        "prepare-model", "api", "dashboard", "staging-api", "canary-api", "production-api", "alert-webhook",
+    }
+    for service in APPLICATION.values():
+        assert service["cap_drop"] == ["ALL"]
+        assert service["security_opt"] == ["no-new-privileges:true"]
+        assert service["read_only"] is True and service["tmpfs"] == ["/tmp"]
+        assert "privileged" not in service and "user" not in service
+
+
+def test_checkout_mounts_are_read_only():
+    mounts = [volume for service in SERVICES.values() for volume in service.get("volumes", []) if volume.startswith(".")]
+    assert mounts and all(volume.endswith(":ro") for volume in mounts)
+
+
+def test_image_runs_as_the_application_user_without_git():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert re.findall(r"^USER (\S+)$", dockerfile, re.MULTILINE) == ["machineguard"]
+    assert dockerfile.rstrip().endswith("USER machineguard")
+    installed = re.search(r"apt-get install -y --no-install-recommends (.+?) \\", dockerfile).group(1).split()
+    assert installed == ["ca-certificates", "libgomp1"]
+
+
+def test_dashboard_does_not_look_up_the_public_address_at_startup():
+    config = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
+    assert config["browser"]["serverAddress"] == "localhost"
+    assert "--browser.gatherUsageStats" in SERVICES["dashboard"]["command"]

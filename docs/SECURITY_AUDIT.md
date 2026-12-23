@@ -16,7 +16,7 @@ Download the `security-candidate-<commit>` or `security-release-<commit>` artifa
 | --- | --- |
 | `vulnerabilities.json` | Trivy package inventory and reported vulnerabilities |
 | `image-sbom.cdx.json` | CycloneDX inventory derived from the same scan |
-| `summary.json` | Image ID, source revision, scanner information, component counts, severity counts, all critical findings, and the subset with available fixes |
+| `summary.json` | Image ID, source revision, scanner information, component counts, severity counts, each High vulnerability with its affected packages and available fixes, all critical findings, and the subset with available fixes |
 | `published-image.txt` | GHCR digest reference, added for a successful publication |
 | `provenance.sigstore.json` | Signed build provenance bundle for the published digest |
 | `sbom.sigstore.json` | Signed CycloneDX SBOM bundle for the same digest |
@@ -28,6 +28,16 @@ For a fixable critical finding, check the advisory and the reported installed an
 ## Initial base image review
 
 The initial Debian Bookworm candidate reported two critical operating system findings. Debian lists the Bookworm SQLite package as affected by [CVE-2025-7458](https://security-tracker.debian.org/tracker/CVE-2025-7458) and lists a fixed package in Trixie. For [CVE-2023-45853](https://security-tracker.debian.org/tracker/CVE-2023-45853), Debian explains that the vulnerable MiniZip code is excluded from the Bookworm zlib binary build. The application image uses Python 3.12 on Debian Trixie to address the affected SQLite package. Every candidate and release is scanned after rebuilding, and all critical findings remain visible in the audit summary regardless of fix availability.
+
+## High findings
+
+Trivy counts one finding for every affected package. The summary therefore also reports `unique_high_vulnerabilities`, `fixable_high`, and `high_findings`, which groups the rows by vulnerability. High findings do not block a release. Review `fixable_high` first, because those findings can be resolved with a package update.
+
+The image does not install `git`. Model preparation reads the source commit and working tree state with Dulwich, which removes `git` and the 30 packages it required. The [final system audit](../reports/SYSTEM_AUDIT.md) lists the remaining High vulnerabilities and their reachability in this project.
+
+## Container restrictions
+
+Application services in `compose.yaml` run as a non-root user without Linux capabilities. They cannot gain privileges, and their root filesystem is read-only. They write to the model volume and a temporary `/tmp`. The published ports bind to `127.0.0.1`. The API has no authentication, so keep it on the loopback interface or behind an authenticated proxy.
 
 ## Local audit
 

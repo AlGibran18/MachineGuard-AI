@@ -1,21 +1,25 @@
 x-demo-image: &demo-image ${MACHINEGUARD_IMAGE:-${COMPOSE_PROJECT_NAME}-app:local}
 
+# The application runs as a non-root user and writes only to its volume and /tmp.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: [/tmp]
+
 services:
   prepare-model:
+    <<: *hardened
     image: *demo-image
     pull_policy: never
     profiles: [setup]
     command: [python, docker/prepare_model.py]
-    environment:
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: safe.directory
-      GIT_CONFIG_VALUE_0: /workspace
-      GIT_OPTIONAL_LOCKS: "0"
     volumes:
       - .:/workspace:ro
       - model-state:/state
 
   api:
+    <<: *hardened
     image: *demo-image
     build: .
     labels:
@@ -39,6 +43,7 @@ services:
       start_period: 20s
 
   dashboard:
+    <<: *hardened
     image: *demo-image
     pull_policy: never
     environment:
@@ -57,6 +62,7 @@ services:
       start_period: 15s
 
   staging-api:
+    <<: *hardened
     image: *demo-image
     pull_policy: never
     profiles: [staging]
@@ -81,6 +87,7 @@ services:
       start_period: 35s
 
   canary-api:
+    <<: *hardened
     image: *demo-image
     pull_policy: never
     profiles: [canary]
@@ -100,6 +107,7 @@ services:
       start_period: 15s
 
   production-api:
+    <<: *hardened
     image: *demo-image
     pull_policy: never
     profiles: [production]
@@ -191,6 +199,7 @@ services:
       start_period: 15s
 
   alert-webhook:
+    <<: *hardened
     image: *demo-image
     pull_policy: never
     profiles: [monitoring]

@@ -24,6 +24,7 @@ from src.models.artifacts import ARTIFACT_PATH, MANIFEST_TAG, ModelSnapshot, sav
 from src.models.boosting import build_xgboost
 from src.models.evaluation import FALSE_POSITIVE_BUDGET, evaluate_predictions, threshold_within_false_positive_budget
 from src.models.logistic import build_logistic_baseline
+from src.source_revision import has_uncommitted_changes, source_revision
 
 
 EXPERIMENT_NAME = "MachineGuard AI / AI4I benchmark"
@@ -94,9 +95,10 @@ def record_run(
 
 
 def source_tags(repository: Path) -> dict[str, str]:
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
-    changes = subprocess.check_output(["git", "status", "--porcelain"], cwd=repository, text=True).strip()
-    return {"mlflow.source.git.commit": commit, "source.git_dirty": str(bool(changes)).lower()}
+    return {
+        "mlflow.source.git.commit": source_revision(repository),
+        "source.git_dirty": str(has_uncommitted_changes(repository)).lower(),
+    }
 
 
 def train_benchmark(
