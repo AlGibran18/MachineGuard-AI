@@ -14,6 +14,7 @@ from mlflow.exceptions import MlflowException
 
 from src.api.schemas import HealthResponse, PredictionRequest, PredictionResponse
 from src.evaluate_shadow import score_observation
+from src.final_promotion import load_production_model, production_identity, verify_live_production
 from src.model_registry import registry_lock
 from src.staging_deployment import load_approved_model, staging_identity, verify_live_approval
 from src.track_experiment import tracking_uri
@@ -24,6 +25,7 @@ class StagingHealth(HealthResponse):
     model_source: str
     approval_run_id: str
     deployment_id: str
+    promotion_id: str | None = None
 
 
 class StagingPrediction(PredictionResponse):
@@ -31,9 +33,10 @@ class StagingPrediction(PredictionResponse):
     model_source: str
     approval_run_id: str
     deployment_id: str
+    promotion_id: str | None = None
 
 
-def create_app() -> FastAPI:
+def create_app(*, production: bool = False) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         try:
@@ -44,18 +47,19 @@ def create_app() -> FastAPI:
             store = Path(os.getenv("MACHINEGUARD_STAGING_STORE", "mlruns")).resolve()
             snapshots = Path(os.getenv("MACHINEGUARD_STAGING_SNAPSHOTS", "feedback/snapshots"))
             benchmark = Path(os.getenv("MACHINEGUARD_STAGING_DATA", "data/raw/ai4i2020.csv"))
-            selection, artifact = load_approved_model(store, snapshots, benchmark, source, expected=expected,
-                                                        allow_demo=os.getenv("MACHINEGUARD_STAGING_ALLOW_DEMO") == "1")
+            loader = load_production_model if production else load_approved_model
+            selection, artifact = loader(store, snapshots, benchmark, source, expected=expected,
+                                         allow_demo=os.getenv("MACHINEGUARD_STAGING_ALLOW_DEMO") == "1")
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, MlflowException) as error:
             raise RuntimeError(f"Could not load the approved staging model. {error}") from error
         app.state.store = store
         app.state.client = MlflowClient(tracking_uri=tracking_uri(store))
         app.state.selection = selection
         app.state.artifact = artifact
-        app.state.identity = staging_identity(selection)
+        app.state.identity = production_identity(selection) if production else staging_identity(selection)
         yield
 
-    app = FastAPI(title="MachineGuard AI Staging", lifespan=lifespan)
+    app = FastAPI(title="MachineGuard AI Production" if production else "MachineGuard AI Staging", lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, error: RequestValidationError):
@@ -69,11 +73,13 @@ def create_app() -> FastAPI:
     def check_approval(request: Request) -> None:
         state = request.app.state
         try:
-            verify_live_approval(state.client, state.store, state.identity["model_source"], state.selection)
+            verifier = verify_live_production if production else verify_live_approval
+            verifier(state.client, state.store, state.identity["model_source"], state.selection)
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, MlflowException) as error:
-            raise HTTPException(status_code=503, detail="The pinned staging approval is no longer available.") from error
+            raise HTTPException(status_code=503, detail="The pinned production release is no longer available." if production
+                                else "The pinned staging approval is no longer available.") from error
 
-    @app.get("/health")
+    @app.get("/health", response_model_exclude_none=True)
     def health(request: Request) -> StagingHealth:
         with registry_lock(request.app.state.store):
             check_approval(request)

@@ -40,6 +40,19 @@ class RolloutJournal:
             row = connection.execute("SELECT * FROM changes WHERE state='applied' ORDER BY sequence DESC LIMIT 1").fetchone()
             return self.decode(row) if row else None
 
+    def applied_rollout(self, rollout_id: str) -> dict | None:
+        with closing(self.connect()) as connection:
+            for row in connection.execute("SELECT * FROM changes WHERE state='applied' ORDER BY sequence DESC"):
+                entry = self.decode(row)
+                if entry["result"].get("health", {}).get("rollout_id") == rollout_id:
+                    return entry
+        return None
+
+    def pending_final(self) -> bool:
+        with closing(self.connect()) as connection:
+            return any(self.decode(row)["request"]["action"] in ("promote", "rollback_final")
+                       for row in connection.execute("SELECT * FROM changes WHERE state='pending'"))
+
     def begin(self, request_id: str, request: dict) -> dict | None:
         with closing(self.connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -51,7 +64,7 @@ class RolloutJournal:
                 if existing["state"] != "applied":
                     raise ValueError("This request is already recorded without a successful change. Inspect the history.")
                 return existing["result"]
-            if request["action"] != "rollback" and connection.execute(
+            if request["action"] not in ("rollback", "rollback_final") and connection.execute(
                 "SELECT 1 FROM changes WHERE state='pending' LIMIT 1"
             ).fetchone():
                 raise ValueError("An interrupted traffic change requires an explicit Champion rollback first.")
@@ -66,6 +79,6 @@ class RolloutJournal:
                                          (state, json.dumps(result, sort_keys=True), now(), request_id))
             if changed.rowcount != 1:
                 raise ValueError("The pending rollout action could not be finalized.")
-            if state == "applied" and result["action"] == "rollback":
+            if state == "applied" and result["action"] in ("rollback", "rollback_final"):
                 connection.execute("UPDATE changes SET state='interrupted', result=?, finished_at=? WHERE state='pending'",
                                    (json.dumps({"recovered_by": request_id}), now()))

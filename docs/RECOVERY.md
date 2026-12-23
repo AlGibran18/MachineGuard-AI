@@ -6,6 +6,8 @@ For registry-driven releases, the database and artifact files also contain model
 
 When prediction logging is enabled in the release, backup also includes an integrity-checked SQLite snapshot of prediction history and feedback. Older backups can be restored with an empty prediction history initialized by the new API. [Prediction history and feedback](PREDICTION_FEEDBACK.md)
 
+When final model promotion has recorded decisions, backup also snapshots `mlruns/final-promotions.db` under the registry lock with the tracking database and artifacts. This preserves the source-specific production alias's decision history. Keep the feedback snapshots, canary journal, and host staging and traffic-change journals separately. Recovery starts the recorded benchmark deployment; the [final production workflow](FINAL_MODEL_PROMOTION.md) requires its own verified serving action.
+
 ## Create a backup
 
 Use a regular Git checkout with Python 3.12 and Docker Compose v2. Start a release with the [published image launcher](GHCR.md#run-a-published-image) so it has a healthy release record. Run the following command using the same Compose project name.

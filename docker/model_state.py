@@ -14,6 +14,7 @@ from prepare_model import RUN_SELECTION, STATE, STORE, verified_run
 
 
 PREDICTION_DB = STATE / "predictions.sqlite3"
+FINAL_PROMOTION_DB = STORE / "final-promotions.db"
 
 
 def verify_selection(history: dict) -> None:
@@ -42,7 +43,7 @@ def permitted_member(member: tarfile.TarInfo) -> bool:
     path = PurePosixPath(member.name)
     if path.is_absolute() or ".." in path.parts or "\\" in member.name:
         return False
-    if path.as_posix() in ("run-id", "mlruns/tracking.db", "predictions.sqlite3"):
+    if path.as_posix() in ("run-id", "mlruns/tracking.db", "predictions.sqlite3", "mlruns/final-promotions.db"):
         return member.isfile()
     if path.as_posix() == "mlruns/artifacts":
         return member.isdir()
@@ -77,12 +78,22 @@ def export_state(history: dict) -> None:
                 target.execute("PRAGMA journal_mode=DELETE")
                 if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise ValueError("Prediction history database failed its integrity check.")
+        promotion_snapshot = Path(directory) / FINAL_PROMOTION_DB.name
+        if FINAL_PROMOTION_DB.is_file():
+            with (closing(sqlite3.connect(f"file:{FINAL_PROMOTION_DB}?mode=ro", uri=True)) as source,
+                  closing(sqlite3.connect(promotion_snapshot)) as target):
+                source.backup(target)
+                target.execute("PRAGMA journal_mode=DELETE")
+                if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise ValueError("Final promotion journal failed its integrity check.")
         with tarfile.open(fileobj=sys.stdout.buffer, mode="w|gz") as archive:
             archive.add(RUN_SELECTION, arcname="run-id", filter=export_filter)
             archive.add(snapshot, arcname="mlruns/tracking.db", filter=export_filter)
             archive.add(STORE / "artifacts", arcname="mlruns/artifacts", filter=export_filter)
             if feedback_snapshot.is_file():
                 archive.add(feedback_snapshot, arcname="predictions.sqlite3", filter=export_filter)
+            if promotion_snapshot.is_file():
+                archive.add(promotion_snapshot, arcname="mlruns/final-promotions.db", filter=export_filter)
 
 
 def extract_state(destination: Path) -> None:
@@ -117,6 +128,10 @@ def restore_state(history: dict, digest: str) -> None:
         try:
             (staging / "mlruns").rename(STORE)
             (staging / "run-id").rename(RUN_SELECTION)
+            if FINAL_PROMOTION_DB.is_file():
+                with closing(sqlite3.connect(f"file:{FINAL_PROMOTION_DB}?mode=ro", uri=True)) as promotion_db:
+                    if promotion_db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                        raise ValueError("Recovered final promotion journal failed its integrity check.")
             if (staging / "predictions.sqlite3").is_file():
                 (staging / "predictions.sqlite3").rename(PREDICTION_DB)
                 with closing(sqlite3.connect(f"file:{PREDICTION_DB}?mode=ro", uri=True)) as prediction_db:

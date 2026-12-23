@@ -72,7 +72,16 @@ def main(mode: str) -> None:
             print(json.dumps({"canary_mode": mode, "served_route": result["served_route"]}))
             return
         assert result["assigned_route"] == "challenger"
-        if mode == "fallback":
+        if mode == "final":
+            health = client.get("/health").raise_for_status().json()
+            assert health["configured_percentage"] == 100 and health["challenger_enabled"]
+            assert result["served_route"] == "challenger" and result["promotion_id"] == health["promotion_id"]
+            for index in range(6):
+                prediction = client.post("/predict", json=PROBE, headers={"X-Request-ID": f"final-{index}"}).raise_for_status().json()
+                assert prediction["assigned_route"] == prediction["served_route"] == "challenger"
+                assert prediction["promotion_id"] == health["promotion_id"]
+            scrape({'machineguard_canary_challenger_weight_percent{job="machineguard-canary"}': 100})
+        elif mode == "fallback":
             assert result["served_route"] == "champion" and result["fallback_reason"]
             assert not client.get("/health").raise_for_status().json()["challenger_enabled"]
             scrape({'machineguard_canary_challenger_enabled{job="machineguard-canary"}': 0})

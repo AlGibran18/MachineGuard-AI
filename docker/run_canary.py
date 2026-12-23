@@ -17,6 +17,7 @@ from run_staging import CHECK_API, check_response, prepare_release, read_history
 
 CHAMPION_HEALTH = "import json; from urllib.request import urlopen; print(json.dumps(json.load(urlopen('http://api:8000/health', timeout=10))))"
 CANARY_HEALTH = "import json; from urllib.request import urlopen; print(json.dumps(json.load(urlopen('http://127.0.0.1:8002/health', timeout=10))))"
+PRODUCTION_CHECK = CHECK_API.replace("127.0.0.1:8001", "127.0.0.1:8003")
 TRAFFIC_STEPS = {10: 25, 25: 50}
 REQUEST_ID = r"[A-Za-z0-9._:-]{1,128}"
 LAUNCH_ERRORS = (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, sqlite3.Error)
@@ -54,6 +55,7 @@ def check_gateway(health: dict, config: dict) -> None:
     if (health.get("status") != "ready" or health.get("configured_percentage") != config["percentage"]
             or health.get("challenger_enabled") != bool(config["percentage"]) or health.get("disabled_reason") is not None
             or health.get("challenger") != config["challenger"]
+            or health.get("promotion_id") != config.get("promotion_id")
             or any(health.get("champion", {}).get(key) != config["champion"][key] for key in ("model_run_id", "model_version"))
             or not re.fullmatch(r"[a-f0-9]{32}", health.get("rollout_id") or "")):
         raise ValueError("The canary gateway did not report the requested healthy configuration.")
@@ -119,15 +121,165 @@ def previous_stage(journal: RolloutJournal, health: dict, target: int) -> str | 
     return None
 
 
+def final_chain(journal: RolloutJournal, health: dict) -> list[dict]:
+    latest = journal.latest_applied()
+    if (health.get("configured_percentage") != 50 or latest is None or latest["request"]["action"] != "advance"
+            or latest["request"]["percentage"] != 50 or latest["result"]["health"]["rollout_id"] != health.get("rollout_id")):
+        raise ValueError("Final promotion requires the active managed 50% rollout.")
+    evidence_25 = latest["result"]["evidence"]
+    prior = journal.applied_rollout(evidence_25["rollout_id"])
+    if prior is None or prior["request"]["action"] != "advance" or prior["request"]["percentage"] != 25:
+        raise ValueError("The final promotion is missing the applied 25% traffic change.")
+    evidence_10 = prior["result"]["evidence"]
+    if [evidence_10["reviewed_percentage"], evidence_25["reviewed_percentage"]] != [10, 25]:
+        raise ValueError("The prior managed traffic review sequence is inconsistent.")
+    return [evidence_10, evidence_25]
+
+
+def final_command(compose: tuple[str, ...], env: dict, source: str, allow_demo: bool, action: str, *args: str):
+    command = (*compose, "run", "--rm", "--no-deps", "-T", "prepare-model", "python", "-m", "src.final_promotion",
+               action, "--source", source, "--store", "/state/mlruns", "--snapshot-store", "/state/feedback/snapshots",
+               "--data", "/workspace/data/raw/ai4i2020.csv", "--database", "/state/canary/events.sqlite3", "--repository", "/workspace")
+    if allow_demo:
+        command += ("--allow-demo",)
+    return json.loads(output(*command, *args, env=env))
+
+
+def production_context(compose: tuple[str, ...], recorded: dict) -> tuple[tuple[str, ...], dict]:
+    image = recorded["image"]
+    if output("git", "rev-parse", "--verify", "HEAD") != recorded["revision"] or image_revision(image) != recorded["revision"]:
+        raise ValueError("Final production deployment requires the recorded digest and matching checkout.")
+    return (*compose, "--profile", "production"), os.environ | {"MACHINEGUARD_IMAGE": image}
+
+
+def stop_production(compose: tuple[str, ...], env: dict) -> None:
+    subprocess.run((*compose, "stop", "production-api"), check=True, env=env, stdout=sys.stderr)
+
+
+def launch_production(compose: tuple[str, ...], env: dict, source: str, allow_demo: bool, selection: dict) -> dict:
+    prepared = final_command(compose, env, source, allow_demo, "prepare")
+    if prepared["selection"] != selection:
+        raise ValueError("The production preparation differs from the final registry selection.")
+    env.update({"MACHINEGUARD_PRODUCTION_SOURCE": source, "MACHINEGUARD_PRODUCTION_ALLOW_DEMO": "1" if allow_demo else "0",
+                "MACHINEGUARD_PRODUCTION_SELECTION": json.dumps(selection, separators=(",", ":"))})
+    subprocess.run((*compose, "up", "--no-deps", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "180", "production-api"),
+                   check=True, env=env, stdout=sys.stderr)
+    actual = json.loads(output(*compose, "exec", "-T", "production-api", "python", "-c", PRODUCTION_CHECK,
+                               json.dumps(prepared["probe"]), env=env))
+    check_response(prepared, actual)
+    config = {**selection["configuration"], "percentage": 100, "promotion_id": selection["promotion_id"]}
+    return launch_config(compose, env, config)
+
+
+def restore_final(compose: tuple[str, ...], recorded: dict, source: str, allow_demo: bool,
+                  selection: dict | None, stack: tuple[str, ...], env: dict) -> dict:
+    if selection is not None:
+        return launch_production(stack, env, source, allow_demo, selection)
+    stop_production(stack, env)
+    return champion_only(compose, recorded, source, allow_demo)
+
+
+def recover_final(compose: tuple[str, ...], recorded: dict, request_id: str, request: dict, *, benchmark_only: bool = False) -> dict:
+    source, allow_demo = request["source"], request["allow_demo"]
+    stack, env = production_context(compose, recorded)
+    status = final_command(stack, env, source, allow_demo, "status")
+    affected = any(event["request_id"] == request_id and event["state"] in ("pending", "applied")
+                   for event in status["decisions"])
+    selection = status["selection"]
+    if affected or benchmark_only or status["pending"]:
+        command = ("--request-id", f"recovery-{uuid4().hex}", "--reviewer", request["reviewer"],
+                   "--reason", "Recover failed final traffic change")
+        if benchmark_only:
+            command += ("--benchmark-only",)
+        decision = final_command(stack, env, source, allow_demo, "rollback", *command)
+        selection = decision["after"]
+    return restore_final(compose, recorded, source, allow_demo, selection, stack, env)
+
+
+def change_final_traffic(compose: tuple[str, ...], recorded: dict, journal: RolloutJournal, request_id: str, request: dict) -> dict:
+    source, allow_demo, action = request["source"], request["allow_demo"], request["action"]
+    prior = journal.begin(request_id, request)
+    if prior is not None:
+        return prior
+    result = {"action": action, "request_id": request_id}
+    changing = False
+    try:
+        if recorded["source"] != source:
+            raise ValueError("The staging release belongs to a different feedback source.")
+        stack, env = production_context(compose, recorded)
+        metadata = ("--request-id", request_id, "--reviewer", request["reviewer"], "--reason", request["reason"])
+        if action == "rollback_final":
+            changing = True
+            stop_gateway(compose, env)
+            decision = final_command(stack, env, source, allow_demo, "rollback", *metadata)
+            result["decision"] = decision
+            result["health"] = restore_final(compose, recorded, source, allow_demo, decision["after"], stack, env)
+        else:
+            health = gateway_health(compose)
+            previous = final_chain(journal, health)
+            result["previous_health"] = health
+            _, _, config = prepare_config(compose, recorded, source, 50, allow_demo)
+            check_gateway(health, config)
+            evidence_args = ("--configuration", json.dumps(config), "--rollout-id", health["rollout_id"],
+                             "--review-run-id", request["review_run_id"], "--previous-evidence", json.dumps(previous))
+            evidence = final_command(stack, env, source, allow_demo, "verify", *evidence_args)
+            live = gateway_health(compose, env)
+            check_gateway(live, config)
+            if live["rollout_id"] != health["rollout_id"]:
+                raise ValueError("The active 50% gateway restarted during final verification.")
+            result["evidence"] = evidence
+            changing = True
+            stop_gateway(compose, env)
+            decision = final_command(stack, env, source, allow_demo, "promote", *evidence_args, *metadata)
+            result["decision"] = decision
+            selection = decision["after"]
+            if selection["evidence"] != evidence:
+                raise ValueError("The final production decision differs from the reviewed traffic evidence.")
+            result["health"] = launch_production(stack, env, source, allow_demo, selection)
+    except LAUNCH_ERRORS as error:
+        result["error"] = str(error)
+        state = "rejected" if not changing else "failed"
+        if changing:
+            try:
+                result["recovery_health"] = recover_final(compose, recorded, request_id, request,
+                                                           benchmark_only=action == "rollback_final")
+                state = "rolled_back"
+            except LAUNCH_ERRORS as recovery_error:
+                result["recovery_error"] = str(recovery_error)
+                try:
+                    result["recovery_health"] = recover_final(compose, recorded, request_id, request, benchmark_only=True)
+                    state = "rolled_back"
+                except LAUNCH_ERRORS as final_error:
+                    result["benchmark_recovery_error"] = str(final_error)
+                    stop_gateway(compose)
+        journal.finish(request_id, state, result)
+        raise ValueError(f"Final traffic change {state}. Inspect rollout and production history. {error}") from error
+    try:
+        journal.finish(request_id, "applied", result)
+    except LAUNCH_ERRORS:
+        try:
+            recover_final(compose, recorded, request_id, request, benchmark_only=True)
+        except LAUNCH_ERRORS:
+            stop_gateway(compose)
+        raise
+    return result
+
+
 def change_traffic(compose: tuple[str, ...], recorded: dict, journal: RolloutJournal, request_id: str, request: dict) -> dict:
     source, percentage, action = request["source"], request["percentage"], request["action"]
     allow_demo = request["allow_demo"]
     if (source not in ("demo", "observed") or (source == "demo") != allow_demo
-            or action not in ("start", "advance", "rollback")
+            or action not in ("start", "advance", "rollback", "promote", "rollback_final")
             or (action == "start" and not 0 <= percentage <= 10)
             or (action == "advance" and percentage not in TRAFFIC_STEPS.values())
-            or (action == "rollback" and percentage != 0)):
+            or (action in ("rollback", "rollback_final") and percentage != 0)
+            or (action == "promote" and percentage != 100)):
         raise ValueError("The requested traffic change violates the controlled rollout policy.")
+    if action in ("promote", "rollback_final"):
+        return change_final_traffic(compose, recorded, journal, request_id, request)
+    latest = journal.latest_applied()
+    if action == "rollback" and (journal.pending_final() or (latest and latest["result"].get("health", {}).get("promotion_id"))):
+        raise ValueError("Use --rollback-final to withdraw an active or interrupted final release.")
     prior = journal.begin(request_id, request)
     if prior is not None:
         return prior
@@ -201,6 +353,7 @@ def main() -> None:
     mode.add_argument("--status", action="store_true")
     mode.add_argument("--history", action="store_true")
     mode.add_argument("--rollback", action="store_true")
+    mode.add_argument("--rollback-final", action="store_true")
     parser.add_argument("--review-run-id")
     parser.add_argument("--request-id")
     parser.add_argument("--reviewer")
@@ -213,19 +366,19 @@ def main() -> None:
     elif not args.source or (args.source == "demo") != args.allow_demo:
         parser.error("Select a source and explicit --allow-demo for demo.")
     percentage = 10 if args.percentage is None else args.percentage
-    if args.rollback:
+    if args.rollback or args.rollback_final:
         if args.percentage is not None or args.review_run_id:
             parser.error("Rollback sets the Challenger percentage to zero without an advance review.")
-        action, percentage = "rollback", 0
-    elif percentage in TRAFFIC_STEPS.values():
-        action = "advance"
+        action, percentage = ("rollback_final" if args.rollback_final else "rollback"), 0
+    elif percentage in (*TRAFFIC_STEPS.values(), 100):
+        action = "promote" if percentage == 100 else "advance"
         if not args.review_run_id or not re.fullmatch(r"[a-f0-9]{32}", args.review_run_id):
             parser.error("Traffic promotion requires a completed MLflow --review-run-id.")
     else:
         action = "start"
         if not 0 <= percentage <= 10 or args.review_run_id:
-            parser.error("Start at 0–10%; controlled promotions advance to 25% and 50%.")
-    if action in ("advance", "rollback") and not all(value and value.strip() for value in (args.request_id, args.reviewer, args.reason)):
+            parser.error("Start at 0–10%; controlled promotions advance to 25%, 50%, then 100%.")
+    if action in ("advance", "rollback", "promote", "rollback_final") and not all(value and value.strip() for value in (args.request_id, args.reviewer, args.reason)):
         parser.error("Provide a --request-id, --reviewer and --reason for the traffic change.")
     if args.request_id and not re.fullmatch(REQUEST_ID, args.request_id):
         parser.error("Invalid request ID.")

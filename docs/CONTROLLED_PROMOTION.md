@@ -2,6 +2,8 @@
 
 The approval workflow turns a completed [champion-challenger shadow evaluation](SHADOW_EVALUATION.md) into a documented human decision. An eligible feedback candidate can be assigned the `approved` alias in its source-specific MLflow model registry. The alias identifies a candidate ready for staging review. The existing AI4I benchmark champion and serving configuration continue to use their original registry and deployment controls.
 
+After the managed 10%, 25%, and 50% canary stages pass independent outcome reviews, [final model promotion](FINAL_MODEL_PROMOTION.md) can assign the source-specific `production` alias and deploy a separate fully routed backend. The final decision has its own rollback history, so subsequent staging approvals do not alter an already promoted release.
+
 ## Verify and approve a challenger
 
 Use a clean Git checkout, the locked MLflow environment, the original AI4I benchmark and both verified feedback snapshots. Evaluate a preselected challenger using an independent cohort and save the returned shadow run ID. For actual observed feedback, the candidate training and independent cohort reviews must already be recorded.

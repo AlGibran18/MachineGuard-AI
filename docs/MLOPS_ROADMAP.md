@@ -34,6 +34,7 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Canary traffic splitting — implemented | [Approval-aware canary gateway](CANARY_DEPLOYMENT.md) | Verify pinned backend identity, deterministic routing, live fallback, explicit rearming, Prometheus metrics and benchmark isolation. |
 | Canary outcome and rollout review — implemented | [Persistent outcome journal and independent rollout gate](CANARY_OUTCOME_EVALUATION.md) | Verify unique attempts and source labels, exclude duplicates and prior training/evaluation predictors, require sufficient coverage and quality, and record hold, advance or rollback review in MLflow. |
 | Progressive canary rollout — implemented | [Evidence-bound traffic promotion and rollback](PROGRESSIVE_CANARY_ROLLOUT.md) | Verify sequential 10%, 25% and 50% stages, independent fresh cohorts, rejected stale and insufficient evidence, durable decisions, idempotent retry and Champion-only recovery. |
+| Final model promotion — implemented | [Source-scoped production registry and full gateway deployment](FINAL_MODEL_PROMOTION.md) | Verify all three independent rollout reviews, production alias and model identity, healthy 100% routing, source isolation, previous-model or Champion rollback, interruption recovery and unchanged benchmark deployment. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 

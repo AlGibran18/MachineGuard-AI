@@ -117,6 +117,10 @@ Each canary response includes a unique event ID and rollout ID. Submit independe
 
 Start at 10% Challenger traffic and explicitly advance to 25% and 50% using a current successful MLflow outcome review, an operator request ID, reviewer, and reason. The launcher verifies the active cohort and pinned identities, drains the old gateway, replays the frozen evidence and approval, and checks the new rollout before recording the applied change. Each traffic stage requires independent observations. Use `python3 docker/run_canary.py --history` to inspect the persistent action journal and `--rollback` with explicit request metadata to return to Champion-only traffic, including when staging approval is revoked. [Progressive rollout and rollback guide](docs/PROGRESSIVE_CANARY_ROLLOUT.md)
 
+## Final model promotion
+
+After the managed 50% canary stage passes its independent outcome review, explicitly request `python3 docker/run_canary.py --source observed --percentage 100 --review-run-id REVIEW_RUN_ID --request-id final-001 --reviewer reviewer-name --reason 'Reviewed all traffic stages'`. The final gate verifies the 10%, 25% and 50% cohorts, creates a source-scoped MLflow `production` alias and starts an internal, pinned production API. The gateway assigns all new traffic to the promoted model and reports its promotion ID. Operational failures latch back to the benchmark Champion; `--rollback-final` restores the previous verified production release or Champion-only serving. [Final model promotion and rollback guide](docs/FINAL_MODEL_PROMOTION.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -194,6 +198,7 @@ MachineGuard-AI/
 │   ├── CANARY_DEPLOYMENT.md       # Traffic splitting, fallback, and monitoring
 │   ├── CANARY_OUTCOME_EVALUATION.md # Outcome journal and rollout review gate
 │   ├── PROGRESSIVE_CANARY_ROLLOUT.md # Evidence-bound traffic promotion and rollback
+│   ├── FINAL_MODEL_PROMOTION.md   # Source-scoped full deployment and final rollback
 │   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
@@ -218,7 +223,7 @@ MachineGuard-AI/
 │   ├── release_smoke.sh          # Verify upgrade, rollback, and disaster recovery
 │   ├── run_demo.py               # Verify and record release changes
 │   ├── run_staging.py            # Verify and record staging release changes
-│   ├── run_canary.py             # Start, advance or roll back verified canary traffic
+│   ├── run_canary.py             # Start, advance, finalize or roll back verified gateway traffic
 │   ├── canary_rollout.py         # Durable traffic-change action journal
 │   ├── canary_smoke.py            # Verify canary routing and Prometheus scrapes
 │   ├── canary_outcome_smoke.py    # Verify independent demo outcome feedback
@@ -257,6 +262,7 @@ MachineGuard-AI/
 │   ├── api/
 │   │   ├── app.py                 # FastAPI model startup and prediction endpoints
 │   │   ├── staging.py             # Isolated approved feedback model API
+│   │   ├── production.py          # Internal final promoted feedback model API
 │   │   ├── canary.py              # Approval-aware routing and fallback gateway
 │   │   ├── metrics.py             # Request, latency, and alert metrics
 │   │   └── schemas.py             # Typed request and response schemas
@@ -295,6 +301,7 @@ MachineGuard-AI/
 │   ├── evaluate_shadow.py         # CLI for independent champion-challenger evaluation
 │   ├── evaluate_canary.py         # CLI for outcome quality and rollout decisions
 │   ├── verify_canary_rollout.py   # Replay approved rollout evidence before advancing traffic
+│   ├── final_promotion.py         # Source-specific registry promotion and rollback
 │   ├── export_feedback.py         # CLI for source-specific labeled feedback exports
 │   ├── explain_predictions.py     # CLI for global and individual explanations
 │   ├── monitor_drift.py           # CLI for the reproducible batch drift report

@@ -71,6 +71,11 @@ def verify_live_approval(client: MlflowClient, store: Path, source: str, selecti
     """Check a pinned in-memory model under the same registry lock as approval mutations."""
     if current_approval(client, store, source) != selection:
         raise ValueError("The active approval changed. Prepare a new staging deployment.")
+    verify_model_binding(client, source, selection)
+
+
+def verify_model_binding(client: MlflowClient, source: str, selection: dict) -> None:
+    """Check the pinned benchmark and feedback model, independently of an alias's lifecycle."""
     proof = selection["proof"]
     champion = resolve_champion(client)
     champion_run = client.get_run(champion.run_id)
@@ -91,11 +96,15 @@ def verify_live_approval(client: MlflowClient, store: Path, source: str, selecti
 def prepare_staging(store: Path, snapshots: Path, benchmark: Path, source: str, *,
                     allow_demo: bool = False, expected: dict | None = None) -> dict:
     selection, artifact = load_approved_model(store, snapshots, benchmark, source, expected=expected, allow_demo=allow_demo)
+    return deployment_probe(selection, staging_identity(selection), artifact)
+
+
+def deployment_probe(selection: dict, identity: dict, artifact: ModelArtifact) -> dict:
     # A fixed artificial observation makes the rollout check reproducible without exporting feedback rows.
     probe = PredictionRequest(machine_type="L", air_temperature_k=300.0, process_temperature_k=310.0,
                               rotational_speed_rpm=1500, torque_nm=40.0, tool_wear_min=100)
     probability = score_observation(artifact, probe.to_model_input())
-    return {"selection": selection, "identity": staging_identity(selection), "probe": probe.model_dump(),
+    return {"selection": selection, "identity": identity, "probe": probe.model_dump(),
             "expected": {"failure_probability": probability, "alert": probability >= artifact.threshold,
                          "decision_threshold": artifact.threshold}}
 

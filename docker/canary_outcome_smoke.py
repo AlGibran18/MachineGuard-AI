@@ -23,13 +23,13 @@ def main(mode: str) -> None:
         health = client.get("/health").raise_for_status().json()
         rollout_id = health["rollout_id"]
         percentage = health["configured_percentage"]
-        assert percentage in (10, 25) and health["challenger_enabled"]
+        assert percentage in (10, 25, 50) and health["challenger_enabled"]
         for route_index, route in enumerate(("champion", "challenger")):
             identifiers = list(selected_ids(route, percentage))
             for index in range(start, end):
                 label = index % 2
                 offset = route_index * 24 + index
-                temperature = 335.0 if percentage == 10 else 336.0
+                temperature = {10: 335.0, 25: 336.0, 50: 337.0}[percentage]
                 payload = {"machine_type": "L", "air_temperature_k": temperature, "process_temperature_k": temperature + 10,
                            "rotational_speed_rpm": 1500, "torque_nm": 5.2 + offset / 1000 + 80 * label, "tool_wear_min": 5}
                 prediction = client.post("/predict", json=payload, headers={"X-Request-ID": identifiers[index]}).raise_for_status().json()
