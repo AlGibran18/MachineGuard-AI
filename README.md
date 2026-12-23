@@ -113,6 +113,10 @@ After a verified staging deployment, run `python3 docker/run_canary.py --source 
 
 Each canary response includes a unique event ID and rollout ID. Submit independently collected outcomes through `/predictions/{canary_event_id}/feedback` and inspect the persistent rollout history. Run `python -m src.evaluate_canary --rollout-id ROLLOUT_ID --observed-review review-001` against the corresponding journal and MLflow store. The gate checks independent outcome coverage, original and current approval evidence, quality, latency and fallback, then records an advance, hold or rollback review in MLflow. [Canary outcome evaluation guide](docs/CANARY_OUTCOME_EVALUATION.md)
 
+## Progressive canary rollout
+
+Start at 10% Challenger traffic and explicitly advance to 25% and 50% using a current successful MLflow outcome review, an operator request ID, reviewer, and reason. The launcher verifies the active cohort and pinned identities, drains the old gateway, replays the frozen evidence and approval, and checks the new rollout before recording the applied change. Each traffic stage requires independent observations. Use `python3 docker/run_canary.py --history` to inspect the persistent action journal and `--rollback` with explicit request metadata to return to Champion-only traffic, including when staging approval is revoked. [Progressive rollout and rollback guide](docs/PROGRESSIVE_CANARY_ROLLOUT.md)
+
 ## Docker Compose
 
 Build the shared image, prepare a verified model, and start the two services from the repository root.
@@ -189,6 +193,7 @@ MachineGuard-AI/
 │   ├── STAGING_DEPLOYMENT.md      # Pinned approved model staging and rollback
 │   ├── CANARY_DEPLOYMENT.md       # Traffic splitting, fallback, and monitoring
 │   ├── CANARY_OUTCOME_EVALUATION.md # Outcome journal and rollout review gate
+│   ├── PROGRESSIVE_CANARY_ROLLOUT.md # Evidence-bound traffic promotion and rollback
 │   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
@@ -213,7 +218,8 @@ MachineGuard-AI/
 │   ├── release_smoke.sh          # Verify upgrade, rollback, and disaster recovery
 │   ├── run_demo.py               # Verify and record release changes
 │   ├── run_staging.py            # Verify and record staging release changes
-│   ├── run_canary.py             # Launch a pinned canary gateway
+│   ├── run_canary.py             # Start, advance or roll back verified canary traffic
+│   ├── canary_rollout.py         # Durable traffic-change action journal
 │   ├── canary_smoke.py            # Verify canary routing and Prometheus scrapes
 │   ├── canary_outcome_smoke.py    # Verify independent demo outcome feedback
 │   ├── staging_smoke.sh          # End-to-end approved staging lifecycle
@@ -288,6 +294,7 @@ MachineGuard-AI/
 │   ├── evaluate_final.py          # CLI for fixed-threshold test scoring
 │   ├── evaluate_shadow.py         # CLI for independent champion-challenger evaluation
 │   ├── evaluate_canary.py         # CLI for outcome quality and rollout decisions
+│   ├── verify_canary_rollout.py   # Replay approved rollout evidence before advancing traffic
 │   ├── export_feedback.py         # CLI for source-specific labeled feedback exports
 │   ├── explain_predictions.py     # CLI for global and individual explanations
 │   ├── monitor_drift.py           # CLI for the reproducible batch drift report

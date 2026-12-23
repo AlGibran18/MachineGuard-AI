@@ -11,7 +11,7 @@ python3 docker/run_canary.py --source observed --percentage 10
 python3 docker/run_canary.py --status
 ```
 
-For a previously approved demo staging candidate, use `--source demo --allow-demo`. The launcher verifies the digest-pinned checkout, current approval, exact recorded staging release, live API prediction parity, and serving Champion identity before starting the gateway. It targets the gateway service explicitly. The percentage is an integer from 0 to 100, with 10 as the default. Rerun the launcher to change the percentage or rearm a previously disabled Challenger after verifying approval and staging readiness. A percentage of 0 routes all requests to the Champion.
+For a previously approved demo staging candidate, use `--source demo --allow-demo`. The launcher verifies the digest-pinned checkout, current approval, exact recorded staging release, live API prediction parity, and serving Champion identity before starting the gateway. It targets the gateway service explicitly. Start with an integer percentage from 0 to 10, with 10 as the default. Increases to 25% and 50% require a new [progressive rollout approval](PROGRESSIVE_CANARY_ROLLOUT.md). A percentage of 0 routes all requests to the Champion. Use the explicit rollback command to return to zero when the approval is stale or revoked.
 
 Use private Codespaces port forwarding for port 8002. The port can be changed through `MACHINEGUARD_CANARY_PORT`. The `/health` endpoint returns the configured percentage, backend identities, current Challenger eligibility for routing, and the reason when disabled. The health endpoint stays ready when the Champion is available and canary traffic has fallen back.
 
@@ -33,7 +33,7 @@ The persistent [canary outcome journal and rollout review gate](CANARY_OUTCOME_E
 
 Before forwarding a Challenger assignment, the gateway checks that the active Champion and staging identities match the approved comparison. The staging API independently verifies approval and registry binding during prediction. The gateway also validates the returned score, threshold, alert and identity. A backend timeout, rejected request, unavailable approval, or identity mismatch disables further Challenger routing for that gateway process and redirects the assignment to the Champion. A change in the serving Champion identity has the same effect. If the Champion prediction is unavailable, the gateway responds with HTTP 503.
 
-The disabled state remains latched until a fresh verified launch. Restore the correct approval and staging release using their existing workflows before rearming. The benchmark services and Champion registry selection continue independently. To stop the optional gateway:
+The disabled state remains latched until a fresh verified launch. Restore the correct approval and staging release using their existing workflows before rearming from the initial traffic stage. The benchmark services and Champion registry selection continue independently. To stop the optional gateway:
 
 ```bash
 docker compose --profile canary stop canary-api

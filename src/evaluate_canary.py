@@ -209,7 +209,8 @@ def record_run(client: MlflowClient, store: Path, report: dict, lineage: dict) -
 
 
 def evaluate_rollout(database: Path, rollout_id: str, store: Path, snapshots: Path, benchmark: Path,
-                     repository: Path, *, allow_demo: bool, observed_review: str | None = None) -> dict:
+                     repository: Path, *, allow_demo: bool, observed_review: str | None = None,
+                     record: bool = True) -> dict:
     if not database.is_file():
         raise ValueError("The canary journal database is missing.")
     rollout, events = CanaryFeedbackStore(database).snapshot(rollout_id)
@@ -240,7 +241,8 @@ def evaluate_rollout(database: Path, rollout_id: str, store: Path, snapshots: Pa
                 report["approval_valid"] = False
                 report["decision"] = "rollback_review"
                 report["reasons"].insert(0, APPROVAL_FAILURE)
-        record_run(client, store, report, lineage)
+        if record:
+            record_run(client, store, report, lineage)
     return report
 
 

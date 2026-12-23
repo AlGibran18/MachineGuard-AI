@@ -68,7 +68,7 @@ jobs:
   compose-smoke:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     services:
       registry:
         image: registry:3.1.4
@@ -119,7 +119,7 @@ jobs:
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
         run: bash docker/registry_smoke.sh
-      - name: Verify approved staging, canary deployment, and rollout gate
+      - name: Verify approved staging, canary deployment, and progressive rollout
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
         run: bash docker/staging_smoke.sh
@@ -230,7 +230,7 @@ jobs:
   verify-registry-image:
     needs: publish-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: read
@@ -287,5 +287,5 @@ jobs:
           fi
       - name: Verify registry image prediction and restart
         run: bash docker/smoke.sh
-      - name: Verify published image staging, canary, and rollout gate
+      - name: Verify published image staging, canary, and progressive rollout
         run: bash docker/staging_smoke.sh

@@ -7,11 +7,11 @@ import sys
 import httpx
 
 
-def selected_ids(route: str):
+def selected_ids(route: str, percentage: int):
     for index in range(1000):
-        request_id = f"outcome-{route}-{index}"
+        request_id = f"outcome-{percentage}-{route}-{index}"
         bucket = int.from_bytes(hashlib.sha256(request_id.encode()).digest()[:8], "big") % 100
-        if (bucket < 50) == (route == "challenger"):
+        if (bucket < percentage) == (route == "challenger"):
             yield request_id
 
 
@@ -22,13 +22,15 @@ def main(mode: str) -> None:
     with httpx.Client(base_url="http://127.0.0.1:8002", timeout=20, trust_env=False) as client:
         health = client.get("/health").raise_for_status().json()
         rollout_id = health["rollout_id"]
-        assert health["configured_percentage"] == 50 and health["challenger_enabled"]
+        percentage = health["configured_percentage"]
+        assert percentage in (10, 25) and health["challenger_enabled"]
         for route_index, route in enumerate(("champion", "challenger")):
-            identifiers = list(selected_ids(route))
+            identifiers = list(selected_ids(route, percentage))
             for index in range(start, end):
                 label = index % 2
                 offset = route_index * 24 + index
-                payload = {"machine_type": "L", "air_temperature_k": 335.0, "process_temperature_k": 345.0,
+                temperature = 335.0 if percentage == 10 else 336.0
+                payload = {"machine_type": "L", "air_temperature_k": temperature, "process_temperature_k": temperature + 10,
                            "rotational_speed_rpm": 1500, "torque_nm": 5.2 + offset / 1000 + 80 * label, "tool_wear_min": 5}
                 prediction = client.post("/predict", json=payload, headers={"X-Request-ID": identifiers[index]}).raise_for_status().json()
                 assert prediction["rollout_id"] == rollout_id and prediction["assigned_route"] == prediction["served_route"] == route
