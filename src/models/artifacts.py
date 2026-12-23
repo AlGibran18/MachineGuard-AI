@@ -123,7 +123,7 @@ def save_model_bundle(
     return sha256(content).hexdigest()
 
 
-def _checked_manifest(
+def checked_manifest(
     directory: Path,
     manifest_sha256: str,
     run_id: str,
@@ -164,7 +164,7 @@ def load_serving_artifact(client: MlflowClient, run: Run) -> ModelArtifact:
         raise ValueError("The run must reference a model manifest for the original benchmark.")
     with TemporaryDirectory(prefix="machineguard-model-") as staging:
         directory = Path(client.download_artifacts(run.info.run_id, ARTIFACT_PATH, dst_path=staging))
-        manifest = _checked_manifest(directory, manifest_sha256, run.info.run_id, BENCHMARK_SHA256)
+        manifest = checked_manifest(directory, manifest_sha256, run.info.run_id, BENCHMARK_SHA256)
         threshold = _model_threshold(manifest)
         if threshold != float(run.data.params["decision_threshold"]):
             raise ValueError("The manifest and MLflow run disagree on the decision threshold.")
@@ -185,7 +185,7 @@ def load_verified_model_bundle(
     validation_inputs: pd.DataFrame,
 ) -> VerifiedModel:
     """Read the persisted pipeline after checking its hashes, scores, and decisions."""
-    manifest = _checked_manifest(directory, manifest_sha256, run_id, dataset_sha256)
+    manifest = checked_manifest(directory, manifest_sha256, run_id, dataset_sha256)
 
     feature_schema = [{"name": name, "dtype": str(dtype)} for name, dtype in validation_inputs.dtypes.items()]
     if feature_schema != manifest["feature_schema"]:

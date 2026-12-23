@@ -14,12 +14,12 @@ groups:
       - alert: MachineGuardPredictionServerErrors
         expr: |
           (
-            sum(increase(machineguard_http_requests_total{job="machineguard-api",route="/predict",status=~"5.."}[5m]))
+            sum(increase(machineguard_http_requests_total{job="machineguard-api",route=~"/predict|/analyze",status=~"5.."}[5m]))
             /
-            sum(increase(machineguard_http_requests_total{job="machineguard-api",route="/predict"}[5m]))
+            sum(increase(machineguard_http_requests_total{job="machineguard-api",route=~"/predict|/analyze"}[5m]))
           ) >= 0.10
           and
-          sum(increase(machineguard_http_requests_total{job="machineguard-api",route="/predict"}[5m])) >= 20
+          sum(increase(machineguard_http_requests_total{job="machineguard-api",route=~"/predict|/analyze"}[5m])) >= 20
         for: 1m
         labels:
           severity: warning

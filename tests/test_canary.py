@@ -1,4 +1,5 @@
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -15,6 +16,13 @@ CHALLENGER = {"model_run_id": "b" * 32, "model_version": "1", "decision_threshol
               "approval_run_id": "c" * 32, "deployment_id": "d" * 64}
 PAYLOAD = {"machine_type": "L", "air_temperature_k": 300.0, "process_temperature_k": 310.0,
            "rotational_speed_rpm": 1500, "torque_nm": 40.0, "tool_wear_min": 100}
+
+MODEL_FAMILIES = {"champion": "xgboost", "challenger": "logistic-regression"}
+MARGIN = math.log(0.8 / 0.2)
+EXPLANATION = {"method": "exact_tree_shap", "base_margin": -1.0, "raw_margin": MARGIN, "encoded_contributions": {},
+               "contributions": [{"feature": "torque_nm", "value": 40.0, "contribution": MARGIN + 1.0}]}
+ANOMALY = {"anomaly_score": 0.5, "is_anomaly": False, "anomaly_threshold": 0.6, "detector_model": "detector",
+           "detector_version": "1", "detector_run_id": "9" * 32, "reference_dataset_sha256": "8" * 64}
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +45,7 @@ class Backends:
         self.counts = Counter()
         self.fail = None
         self.predict_override = {}
+        self.explanation_override = {}
 
     def __call__(self, request):
         route = "champion" if request.url.host == "api" else "challenger"
@@ -50,11 +59,16 @@ class Backends:
         if operation == "health":
             return httpx.Response(200, json={"status": "ready", **{k: v for k, v in identity.items() if k != "decision_threshold"}})
         assert json.loads(request.content) == PAYLOAD
+        if operation == "detect-anomaly":
+            return httpx.Response(200, json=ANOMALY)
         prediction = {**identity, "failure_probability": 0.8, "alert": True}
         if route == "champion":
             prediction["prediction_id"] = "e" * 32
         else:
             prediction.update(self.predict_override)
+        if operation == "analyze":
+            return httpx.Response(200, json={"prediction": prediction, "explanation": {
+                **EXPLANATION, "model_family": MODEL_FAMILIES[route], **self.explanation_override}})
         return httpx.Response(200, json=prediction)
 
 
@@ -207,3 +221,52 @@ def test_canary_journal_persists_unique_attempts_and_outcomes():
         assert api.get("/rollouts").json()["total"] == 2
         history = api.get(f"/rollouts/{rollout}/predictions").json()
         assert history["total"] == 3 and sum(row["actual_failure"] == 1 for row in history["items"]) == 1
+
+
+def test_analysis_explains_the_model_that_served_the_request():
+    backends = Backends()
+    with TestClient(create_app(config(), httpx.MockTransport(backends))) as api:
+        for route in ("champion", "challenger"):
+            before = backends.counts.copy()
+            result = api.post("/analyze", json=PAYLOAD, headers={"X-Request-ID": request_for(route)}).json()
+            assert result["prediction"]["served_route"] == route
+            assert result["prediction"]["model_run_id"] == getattr(backends, route)["model_run_id"]
+            assert result["explanation"]["model_family"] == MODEL_FAMILIES[route]
+            assert result["anomaly"] == ANOMALY
+            calls = backends.counts - before
+            assert calls[route, "analyze"] == 1 and not any(operation == "predict" for _, operation in calls)
+
+        backends.fail = ("challenger", "analyze")
+        fallback = api.post("/analyze", json=PAYLOAD, headers={"X-Request-ID": request_for("challenger")}).json()
+        assert fallback["prediction"]["assigned_route"] == "challenger"
+        assert fallback["prediction"]["served_route"] == "champion"
+        assert fallback["prediction"]["fallback_reason"] == "challenger_unavailable"
+        assert fallback["explanation"]["model_family"] == MODEL_FAMILIES["champion"]
+
+        rollout = fallback["prediction"]["rollout_id"]
+        events = api.get(f"/rollouts/{rollout}/predictions").json()
+        assert events["total"] == 3
+        assert events["items"][0]["prediction"] == fallback["prediction"]
+        assert all("explanation" not in event["prediction"] for event in events["items"])
+
+
+@pytest.mark.parametrize("override", [{"raw_margin": 0.0}, {"base_margin": 5.0}, {"method": "unknown"}])
+def test_inconsistent_explanation_is_withheld_without_disabling_the_rollout(override):
+    backends = Backends()
+    backends.explanation_override = override
+    backends.fail = ("champion", "detect-anomaly")
+    with TestClient(create_app(config(), httpx.MockTransport(backends))) as api:
+        result = api.post("/analyze", json=PAYLOAD, headers={"X-Request-ID": request_for("challenger")}).json()
+        assert result["prediction"]["served_route"] == "challenger"
+        assert "explanation" not in result and result["explanation_error"]
+        assert "anomaly" not in result and result["anomaly_error"]
+        assert api.get("/health").json()["challenger_enabled"] is True
+
+
+def test_analysis_rejects_a_challenger_identity_mismatch():
+    backends = Backends()
+    backends.predict_override["model_run_id"] = "f" * 32
+    with TestClient(create_app(config(), httpx.MockTransport(backends))) as api:
+        result = api.post("/analyze", json=PAYLOAD, headers={"X-Request-ID": request_for("challenger")}).json()
+        assert result["prediction"]["fallback_reason"] == "challenger_identity_mismatch"
+        assert result["explanation"]["model_family"] == MODEL_FAMILIES["champion"]

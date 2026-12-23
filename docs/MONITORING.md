@@ -23,7 +23,7 @@ The dashboard shows Prometheus scrape reachability, rejection and error counts, 
 
 ## Metrics and queries
 
-Request and duration labels contain a fixed route (`/health` or `/predict`) and HTTP status. The alert counter has no labels. Input readings, predictions, and MLflow run IDs stay outside the metric labels. API counters reset when the API process restarts, and Prometheus keeps its scraped history on disk.
+Request and duration labels contain a fixed route (`/health`, `/predict`, `/analyze`, `/explain`, or `/detect-anomaly`) and HTTP status. The alert counter has no labels. Input readings, predictions, and MLflow run IDs stay outside the metric labels. API counters reset when the API process restarts, and Prometheus keeps its scraped history on disk.
 
 | Purpose | PromQL |
 | --- | --- |
@@ -43,7 +43,7 @@ Open the **Alerts** tab in [Prometheus on port 9090](http://127.0.0.1:9090/alert
 | Alert | Trigger | First checks |
 | --- | --- | --- |
 | `MachineGuardApiUnreachable` | Prometheus fails to scrape the API for 30 seconds | Check the API container with `docker compose --profile monitoring ps api` and inspect its logs with `docker compose --profile monitoring logs --tail=50 api`. In Prometheus, check the **Targets** page for the latest scrape error. |
-| `MachineGuardPredictionServerErrors` | For one minute, at least 10% of `/predict` responses in the rolling five-minute window are HTTP `5xx`, with an estimated minimum of 20 requests in that window | Review API logs and the `/predict` counts grouped by HTTP status. Check whether the errors started after a deployment or model change. |
+| `MachineGuardPredictionServerErrors` | For one minute, at least 10% of `/predict` and `/analyze` responses in the rolling five-minute window are HTTP `5xx`, with an estimated minimum of 20 requests in that window | Review API logs and the `/predict` and `/analyze` counts grouped by HTTP status. Check whether the errors started after a deployment or model change. |
 
 An alert is **pending** while its condition is true and the configured wait is still running. It is **firing** once that wait is met, and returns to **inactive** after the condition clears. HTTP `422` responses contribute to total request volume and count as zero server errors. Model failure alerts use a separate counter. [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/)
 

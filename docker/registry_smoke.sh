@@ -93,6 +93,8 @@ prediction_b="$(snapshot)"
 feedback_b="$(compose exec -T dashboard python docker/feedback_smoke.py record)"
 history_b="$(bash docker/run_demo.sh --status)"
 jq -e --arg version "$candidate" --arg run "$candidate_run" '.model_version == $version and .model_run_id == $run' <<< "$prediction_b"
+compose exec -T dashboard python docker/analysis_smoke.py | jq -e --arg version "$candidate" --arg run "$candidate_run" \
+    '.prediction.model_version == $version and .prediction.model_run_id == $run and .explanation.method == "exact_tree_shap"'
 jq -e --arg old "$baseline" --arg new "$candidate" '.previous.model_version == $old and .last_healthy.model_version == $new' <<< "$history_b"
 bash docker/run_demo.sh --rollback
 [[ "$(snapshot)" == "$prediction_a" ]]

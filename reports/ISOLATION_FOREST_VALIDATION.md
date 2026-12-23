@@ -30,3 +30,5 @@ The experiment reports validation results. The reference percentile sets the thr
 | **Total** | **1,500** | **2** | **20** | **50** | **1,428** |
 
 Isolation Forest flagged 22 observations (1.47%). Its two alerts on rows with recorded failures were also raised by XGBoost. The 20 additional alerts were on rows without recorded failures. AI4I supplies failure labels, which describe the outcome of the observation. It has no independent anomaly labels, so this comparison cannot establish whether those 20 observations are genuine operational anomalies.
+
+The same detector is served by the API after its threshold and 22 validation flags are reproduced. [Detector artifact and anomaly endpoint](../docs/INFERENCE_API.md#anomaly-detector-artifact)

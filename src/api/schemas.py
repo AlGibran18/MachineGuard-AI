@@ -4,13 +4,15 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.features.schema import FEATURE_COLUMNS
 
 
 FLOAT_LIMIT = float(np.finfo(np.float32).max)
 INTEGER_LIMIT = int(np.iinfo(np.int64).max)
+EXPLANATION_UNAVAILABLE = "The explanation could not be verified against the served prediction."
+DETECTOR_UNAVAILABLE = "The verified anomaly detector is unavailable."
 
 
 class PredictionRequest(BaseModel):
@@ -48,6 +50,58 @@ class HealthResponse(BaseModel):
     status: Literal["ready"]
     model_run_id: str
     model_version: str | None = None
+
+
+class AnomalyResponse(BaseModel):
+    """An unsupervised score relative to the AI4I training reference, separate from failure risk."""
+
+    anomaly_score: float = Field(allow_inf_nan=False)
+    is_anomaly: bool
+    anomaly_threshold: float = Field(allow_inf_nan=False)
+    detector_model: str
+    detector_version: str
+    detector_run_id: str
+    reference_dataset_sha256: str
+
+    @model_validator(mode="after")
+    def check_decision(self):
+        if self.is_anomaly != (self.anomaly_score >= self.anomaly_threshold):
+            raise ValueError("The anomaly flag does not match its score and threshold.")
+        return self
+
+
+class FeatureContribution(BaseModel):
+    feature: str
+    value: str | float | int
+    contribution: float = Field(allow_inf_nan=False)
+
+
+class Explanation(BaseModel):
+    """Additive contributions in log-odds. The base and contributions sum to the raw margin."""
+
+    method: Literal["exact_tree_shap", "linear_log_odds"]
+    model_family: Literal["xgboost", "logistic-regression"]
+    base_margin: float = Field(allow_inf_nan=False)
+    raw_margin: float = Field(allow_inf_nan=False)
+    contributions: list[FeatureContribution]
+    encoded_contributions: dict[str, float]
+
+
+class ExplainedPrediction(PredictionResponse):
+    explanation: Explanation
+
+
+class ModelAnalysis(BaseModel):
+    """A prediction and the explanation computed by the same loaded model."""
+
+    prediction: PredictionResponse
+    explanation: Explanation | None
+    explanation_error: str | None = None
+
+
+class AnalysisResponse(ModelAnalysis):
+    anomaly: AnomalyResponse | None
+    anomaly_error: str | None = None
 
 
 class FeedbackRequest(BaseModel):
