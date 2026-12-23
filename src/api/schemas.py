@@ -95,12 +95,12 @@ class ModelAnalysis(BaseModel):
     """A prediction and the explanation computed by the same loaded model."""
 
     prediction: PredictionResponse
-    explanation: Explanation | None
+    explanation: Explanation | None = None
     explanation_error: str | None = None
 
 
 class AnalysisResponse(ModelAnalysis):
-    anomaly: AnomalyResponse | None
+    anomaly: AnomalyResponse | None = None
     anomaly_error: str | None = None
 
 

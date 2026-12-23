@@ -58,7 +58,7 @@ python -m src.compare_boosting
 | Prepare the anomaly detector for serving | `python -m src.prepare_detector` | [Verified detector artifact and `reference` alias](docs/INFERENCE_API.md#anomaly-detector-artifact) |
 | Measure batch drift for a verified XGBoost run | `python -m src.monitor_drift --run-id RUN_ID` | [Feature and score distances, alert counts, and distribution plots](reports/DRIFT_MONITORING.md) |
 | Serve a verified XGBoost run | `python -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000` | [FastAPI setup and prediction contract](docs/INFERENCE_API.md) |
-| Open the prediction dashboard | `python -m streamlit run src/dashboard/app.py` | [Local and Codespaces dashboard setup](docs/DASHBOARD.md) |
+| Open the analysis dashboard | `python -m streamlit run src/dashboard/app.py` | [Local and Codespaces dashboard setup](docs/DASHBOARD.md) |
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
@@ -91,7 +91,15 @@ XGBoost explanations use exact TreeSHAP, and Logistic Regression explanations us
 
 ## Dashboard
 
-The Streamlit dashboard sends one AI4I observation to FastAPI and displays the score, alert decision, threshold, and MLflow run ID from the API response. Start FastAPI first, then open the dashboard from a second terminal. The form includes a prefilled validation example. [Setup and troubleshooting](docs/DASHBOARD.md)
+![MachineGuard dashboard with failure risk, anomaly check, and feature contributions](docs/images/dashboard.png)
+
+The Streamlit dashboard sends one AI4I observation to `POST /analyze` and shows three results from the same response.
+
+- **Failure risk** shows the score, alert threshold, and decision.
+- **Anomaly check** compares the readings with training rows without recorded failures, separately from failure risk.
+- **Feature contributions** show which readings raised or lowered the score, with units and a table of the exact values.
+
+A second tab contains prediction history, outcome feedback, and quality from labeled feedback. Start FastAPI first, then open the dashboard from a second terminal. [Setup and troubleshooting](docs/DASHBOARD.md)
 
 ## Prediction logging and feedback
 
@@ -212,6 +220,7 @@ MachineGuard-AI/
 │   ├── PROGRESSIVE_CANARY_ROLLOUT.md # Evidence-bound traffic promotion and rollback
 │   ├── FINAL_MODEL_PROMOTION.md   # Source-scoped full deployment and final rollback
 │   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
+│   ├── images/                    # Dashboard screenshot
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
@@ -282,8 +291,9 @@ MachineGuard-AI/
 │   │   ├── metrics.py             # Request, latency, and alert metrics
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/
-│   │   ├── app.py                 # Prediction form, readiness, and result
-│   │   └── client.py              # FastAPI requests and error handling
+│   │   ├── app.py                 # Analysis form, results, history, and feedback
+│   │   ├── client.py              # FastAPI requests and error handling
+│   │   └── explanation.py         # Contribution chart and table
 │   ├── data/
 │   │   ├── ai4i.py                # Benchmark source, path, and SHA-256
 │   │   ├── feedback_snapshots.py  # Content-addressed feedback versions
@@ -348,7 +358,7 @@ The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_com
 
 ## Development roadmap
 
-The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI verifies API metrics with demo traffic. The anomaly and explanation endpoints are ready for the planned dashboard enhancement. The batch drift report measures input and score distributions with the verified model. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI verifies API metrics with demo traffic. The dashboard presents failure risk, anomaly results, and explanations from the API. The batch drift report measures input and score distributions with the verified model. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
 
 ## Dataset and license
 

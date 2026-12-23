@@ -1,10 +1,12 @@
-"""Read readiness and predictions from the configured FastAPI server."""
+"""Read readiness, analyses, and prediction history from the configured FastAPI server."""
 
 import os
 
 import httpx
 
-from src.api.schemas import FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, PredictionResponse, QualityReport
+from src.api.schemas import (
+    AnalysisResponse, FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, QualityReport,
+)
 
 
 FIELD_LABELS = {
@@ -58,9 +60,10 @@ def check_health(client: httpx.Client) -> HealthResponse:
         raise DashboardAPIError("The prediction API is unavailable. Check that FastAPI is running, then refresh.") from error
 
 
-def predict(client: httpx.Client, readings: dict[str, str | int | float]) -> PredictionResponse:
+def analyze(client: httpx.Client, readings: dict[str, str | int | float]) -> AnalysisResponse:
+    """Request the prediction, its explanation, and the anomaly result in one call."""
     try:
-        response = client.post("/predict", json=readings)
+        response = client.post("/analyze", json=readings)
     except httpx.TimeoutException as error:
         raise DashboardAPIError("The prediction request timed out. Try again.") from error
     except (httpx.RequestError, httpx.InvalidURL) as error:
@@ -72,7 +75,7 @@ def predict(client: httpx.Client, readings: dict[str, str | int | float]) -> Pre
         raise DashboardAPIError(f"The API rejected the readings. {message}")
     try:
         response.raise_for_status()
-        return PredictionResponse.model_validate(response.json(), strict=True)
+        return AnalysisResponse.model_validate(response.json(), strict=True)
     except httpx.HTTPStatusError as error:
         raise DashboardAPIError(f"The prediction API returned HTTP {response.status_code}. Try again.") from error
     except ValueError as error:
