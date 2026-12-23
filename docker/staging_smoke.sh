@@ -29,8 +29,12 @@ approval() { state -m src.approve_feedback --source demo --allow-demo --store /s
 stage() { python3 docker/run_staging.py "$image" --source demo --allow-demo; }
 stage_status() { python3 docker/run_staging.py --status; }
 production() { compose exec -T dashboard python docker/smoke.py; }
-canary() { python3 docker/run_canary.py --source demo --allow-demo --percentage 10; }
+canary() { python3 docker/run_canary.py --source demo --allow-demo --percentage "${1:-10}"; }
 canary_check() { compose exec -T canary-api python - "$1" < docker/canary_smoke.py; }
+outcome_check() { compose exec -T canary-api python - "$1" < docker/canary_outcome_smoke.py; }
+rollout_review() { state -m src.evaluate_canary --rollout-id "$1" --database /state/canary/events.sqlite3 \
+    --store /state/mlruns --snapshot-store /state/feedback/snapshots --data /workspace/data/raw/ai4i2020.csv \
+    --repository /workspace --allow-demo; }
 review=(--reviewer ci-reviewer --reason 'Controlled staging fixture')
 
 champion="$(state -m src.retrain_candidate --store /state/mlruns --data /workspace/data/raw/ai4i2020.csv \
@@ -82,6 +86,25 @@ stage_a="$(stage)"
 jq -e --arg version "$version_a" '.identity.model_version == $version and .identity.model_source == "demo"' <<< "$stage_a"
 canary
 canary_check traffic
+canary 50
+cohort="$(outcome_check partial | jq -er '.rollout_id')"
+if review_result="$(rollout_review "$cohort")"; then
+    echo 'Insufficient outcome data unexpectedly passed the rollout gate.' >&2
+    exit 1
+else
+    [[ "$?" == 1 ]]
+    jq -e '.decision == "hold" and .counts.attempts == 8 and .approval_valid' <<< "$review_result"
+fi
+[[ "$(outcome_check complete | jq -er '.rollout_id')" == "$cohort" ]]
+if review_result="$(rollout_review "$cohort")"; then
+    jq -e '.decision == "advance_rollout_review"' <<< "$review_result"
+else
+    [[ "$?" == 1 ]]
+    jq -e '.decision == "rollback_review" and (.reasons | length) > 0' <<< "$review_result"
+fi
+jq -e '.counts.attempts == 48 and .counts.completed == 48 and .counts.duplicate_events == 0 and .counts.overlap_events == 0 and .groups.champion.qualified_labeled == 24 and .groups.challenger.qualified_labeled == 24 and .groups.champion.sufficient and .groups.challenger.sufficient and .approval_valid' <<< "$review_result"
+jq '{decision, counts, groups, run_id}' <<< "$review_result"
+canary 10
 
 blocked() {
     compose exec -T staging-api python - <<'PY'
@@ -107,6 +130,14 @@ shadow_b="$(shadow "$version_b")"
 approval approve --request-id approve-staging-b --shadow-run-id "$shadow_b" "${review[@]}"
 blocked
 canary_check fallback
+fallback_rollout="$(python3 docker/run_canary.py --status | jq -er '.rollout_id')"
+if review_result="$(rollout_review "$fallback_rollout")"; then
+    echo 'A stale rollout with fallback unexpectedly passed its gate.' >&2
+    exit 1
+else
+    [[ "$?" == 1 ]]
+    jq -e '.decision == "rollback_review" and .counts.fallback >= 1 and (.approval_valid | not)' <<< "$review_result"
+fi
 stage_b="$(stage)"
 jq -e --arg version "$version_b" '.identity.model_version == $version' <<< "$stage_b"
 stage_status | jq -e --arg old "$version_a" --arg new "$version_b" '.previous.identity.model_version == $old and .last_healthy.identity.model_version == $new'
@@ -138,3 +169,4 @@ approval rollback --request-id restore-revoked-staging "${review[@]}"
 [[ "$(production)" == "$production_before" ]]
 echo 'Approved staging deployment, rollback, revocation and benchmark isolation passed.'
 echo 'Canary routing, approval-aware fallback, rearming and Prometheus monitoring passed.'
+echo 'Canary outcome logging, independent cohort review and rollout gates passed.'

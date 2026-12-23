@@ -17,6 +17,11 @@ PAYLOAD = {"machine_type": "L", "air_temperature_k": 300.0, "process_temperature
            "rotational_speed_rpm": 1500, "torque_nm": 40.0, "tool_wear_min": 100}
 
 
+@pytest.fixture(autouse=True)
+def isolated_canary_journal(tmp_path, monkeypatch):
+    monkeypatch.setenv("MACHINEGUARD_CANARY_DB", str(tmp_path / "canary.sqlite3"))
+
+
 def config(percentage=10):
     return CanaryConfig(percentage=percentage, allow_demo=True, champion=CHAMPION, challenger=CHALLENGER)
 
@@ -148,3 +153,33 @@ def test_launcher_configuration_requires_serving_evaluation_champion(monkeypatch
     assert configuration(prepared, primary, 10, True) == config().model_dump()
     with pytest.raises(ValueError, match="serving Champion"):
         configuration(prepared, {**primary, "model_version": "5"}, 10, True)
+
+
+def test_canary_journal_persists_unique_attempts_and_outcomes():
+    backends = Backends()
+    with TestClient(create_app(config(), httpx.MockTransport(backends))) as api:
+        request_id = request_for("challenger")
+        first = api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": request_id}).json()
+        second = api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": request_id}).json()
+        rollout = first["rollout_id"]
+        assert rollout == second["rollout_id"] == api.get("/health").json()["rollout_id"]
+        assert first["canary_event_id"] != second["canary_event_id"]
+        path = f"/predictions/{first['canary_event_id']}/feedback"
+        feedback = {"actual_failure": 1, "feedback_source": "demo"}
+        label = api.post(path, json=feedback)
+        assert label.status_code == 200 and label.json()["actual_failure"] == 1
+        assert api.post(path, json=feedback).json() == label.json()
+        assert api.post(path, json={**feedback, "actual_failure": 0}).status_code == 409
+        assert api.post(path, json={**feedback, "feedback_source": "observed"}).status_code == 409
+        assert api.post(f"/predictions/{'f' * 32}/feedback", json=feedback).status_code == 404
+        backends.fail = ("champion", "predict")
+        assert api.post("/predict", json=PAYLOAD, headers={"X-Request-ID": request_for("champion")}).status_code == 503
+        history = api.get(f"/rollouts/{rollout}/predictions?limit=1&offset=0").json()
+        assert history["total"] == 3 and history["items"][0]["status"] == "failed"
+        failed = history["items"][0]["event_id"]
+        assert api.post(f"/predictions/{failed}/feedback", json=feedback).status_code == 409
+    with TestClient(create_app(config(), httpx.MockTransport(Backends()))) as api:
+        assert api.get("/health").json()["rollout_id"] != rollout
+        assert api.get("/rollouts").json()["total"] == 2
+        history = api.get(f"/rollouts/{rollout}/predictions").json()
+        assert history["total"] == 3 and sum(row["actual_failure"] == 1 for row in history["items"]) == 1

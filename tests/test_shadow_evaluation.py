@@ -10,7 +10,8 @@ pytest.importorskip("mlflow")
 
 from mlflow import MlflowClient
 
-from src import approve_feedback, evaluate_shadow, staging_deployment, train_feedback, validate_feedback
+from src import approve_feedback, evaluate_canary, evaluate_shadow, staging_deployment, train_feedback, validate_feedback
+from src.api.canary import CanaryConfig
 from src.api import staging as staging_api
 from src.data.ai4i import BENCHMARK_SHA256
 from src.data.feedback_snapshots import create_snapshot
@@ -170,6 +171,16 @@ def test_registered_candidate_reverification_and_mlflow_shadow_evidence(tmp_path
     assert staged["alias_version"] == "1"
 
     prepared = staging_deployment.prepare_staging(tracking, snapshots, benchmark, "demo", allow_demo=True)
+    proof = prepared["selection"]["proof"]
+    canary_config = CanaryConfig(percentage=10, allow_demo=True,
+                                 champion={"model_run_id": proof["champion"]["run_id"],
+                                           "model_version": proof["champion"]["model_version"],
+                                           "decision_threshold": proof["champion"]["decision_threshold"]},
+                                 challenger={**prepared["identity"], "decision_threshold": prepared["expected"]["decision_threshold"]})
+    monkeypatch.setattr(evaluate_canary, "load_dataset", lambda _: (benchmark_data, BENCHMARK_SHA256))
+    prior, excluded, valid, binding = evaluate_canary.rollout_lineage(client, tracking, snapshots, benchmark, canary_config)
+    assert valid and prior["training_snapshot_id"] == training_id and prior["evaluation_snapshot_id"] == evaluation_id
+    assert len(excluded) == 321 and binding == prepared["selection"]
     monkeypatch.setenv("MACHINEGUARD_STAGING_SOURCE", "demo")
     monkeypatch.setenv("MACHINEGUARD_STAGING_ALLOW_DEMO", "1")
     monkeypatch.setenv("MACHINEGUARD_STAGING_SELECTION", json.dumps(prepared["selection"]))

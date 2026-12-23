@@ -86,7 +86,10 @@ services:
     profiles: [canary]
     environment:
       MACHINEGUARD_CANARY_CONFIG: "${MACHINEGUARD_CANARY_CONFIG:-}"
+      MACHINEGUARD_CANARY_DB: /state/canary/events.sqlite3
     command: [python, -m, uvicorn, src.api.canary:app, --host, 0.0.0.0, --port, "8002"]
+    volumes:
+      - model-state:/state
     ports:
       - "127.0.0.1:${MACHINEGUARD_CANARY_PORT:-8002}:8002"
     healthcheck:

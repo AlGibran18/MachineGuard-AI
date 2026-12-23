@@ -119,7 +119,7 @@ jobs:
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
         run: bash docker/registry_smoke.sh
-      - name: Verify approved feedback staging and canary deployment
+      - name: Verify approved staging, canary deployment, and rollout gate
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
         run: bash docker/staging_smoke.sh
@@ -287,5 +287,5 @@ jobs:
           fi
       - name: Verify registry image prediction and restart
         run: bash docker/smoke.sh
-      - name: Verify published image staging and canary deployment
+      - name: Verify published image staging, canary, and rollout gate
         run: bash docker/staging_smoke.sh
