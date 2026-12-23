@@ -27,6 +27,8 @@ The gateway assigns a deterministic bucket from a SHA-256 hash of `X-Request-ID`
 
 Every prediction preserves the typed operating-reading schema and score, alert and model identity from the selected backend. Champion calls follow the existing operational prediction history contract. The staging API provides isolated Challenger predictions. Use `assigned_route` and `served_route` to distinguish a fallback from the original assignment.
 
+The persistent [canary outcome journal and rollout review gate](CANARY_OUTCOME_EVALUATION.md) records a unique event and rollout ID for each attempt. Submit independently observed outcomes against these event IDs to evaluate traffic cohorts and document a rollout decision.
+
 ## Approval-aware fallback
 
 Before forwarding a Challenger assignment, the gateway checks that the active Champion and staging identities match the approved comparison. The staging API independently verifies approval and registry binding during prediction. The gateway also validates the returned score, threshold, alert and identity. A backend timeout, rejected request, unavailable approval, or identity mismatch disables further Challenger routing for that gateway process and redirects the assignment to the Champion. A change in the serving Champion identity has the same effect. If the Champion prediction is unavailable, the gateway responds with HTTP 503.

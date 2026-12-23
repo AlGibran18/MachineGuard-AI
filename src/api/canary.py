@@ -4,20 +4,24 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 from contextlib import asynccontextmanager
+from pathlib import Path
 from threading import Lock
 from time import perf_counter
 from typing import Annotated, Literal
 from uuid import uuid4
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Path as ApiPath, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.api.schemas import HealthResponse, PredictionRequest, PredictionResponse
+from src.api.schemas import FeedbackRequest, HealthResponse, PredictionRequest, PredictionResponse
+from src.monitoring.canary_feedback import CanaryFeedbackStore
+from src.monitoring.feedback import FeedbackConflict, PredictionNotFound
 
 
 BACKENDS = ("champion", "challenger")
@@ -64,6 +68,8 @@ class CanaryPrediction(PredictionResponse):
     registry_model: str | None = None
     approval_run_id: str | None = None
     deployment_id: str | None = None
+    rollout_id: str | None = None
+    canary_event_id: str | None = None
 
 
 def assigned_route(request_id: str, percentage: int) -> str:
@@ -242,6 +248,10 @@ def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTranspor
             router.call("champion", "health", pinned=True)
             if selected.percentage and router.check_challenger():
                 raise RuntimeError("The approved staging backend is not ready for canary traffic.")
+            store = CanaryFeedbackStore(Path(os.getenv("MACHINEGUARD_CANARY_DB", "canary/events.sqlite3")))
+            store.initialize()
+            app.state.rollout_id = store.open_rollout(selected.model_dump())
+            app.state.feedback = store
             app.state.router = router
             yield
 
@@ -251,16 +261,55 @@ def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTranspor
     async def invalid_request(_request: Request, error: RequestValidationError):
         return JSONResponse(status_code=422, content={"detail": [{key: item[key] for key in ("loc", "msg", "type")} for item in error.errors()]})
 
+    @app.exception_handler(sqlite3.Error)
+    async def journal_unavailable(_request: Request, _error: sqlite3.Error):
+        return JSONResponse(status_code=503, content={"detail": "The canary prediction journal is unavailable."})
+
+    @app.exception_handler(PredictionNotFound)
+    async def not_found(_request: Request, error: PredictionNotFound):
+        return JSONResponse(status_code=404, content={"detail": str(error)})
+
+    @app.exception_handler(FeedbackConflict)
+    async def conflict(_request: Request, error: FeedbackConflict):
+        return JSONResponse(status_code=409, content={"detail": str(error)})
+
     @app.get("/health")
     def health(request: Request) -> dict:
-        return request.app.state.router.health()
+        return {**request.app.state.router.health(), "rollout_id": request.app.state.rollout_id}
 
     @app.post("/predict", response_model_exclude_none=True)
     def predict(payload: PredictionRequest, request: Request,
                 request_id: Annotated[str | None, Header(alias="X-Request-ID", pattern=REQUEST_ID)] = None) -> CanaryPrediction:
         if request_id is not None and not re.fullmatch(REQUEST_ID, request_id):
             raise HTTPException(status_code=422, detail="Invalid request ID.")
-        return request.app.state.router.predict(payload, request_id or uuid4().hex)
+        state = request.app.state
+        request_id = request_id or uuid4().hex
+        event_id = state.feedback.begin(state.rollout_id, request_id, assigned_route(request_id, state.router.config.percentage), payload)
+        started = perf_counter()
+        try:
+            prediction = state.router.predict(payload, request_id)
+        except Exception as error:
+            state.feedback.finish(event_id, (perf_counter() - started) * 1000,
+                                  error="backend_unavailable" if isinstance(error, HTTPException) else "internal_error")
+            raise
+        result = prediction.model_copy(update={"rollout_id": state.rollout_id, "canary_event_id": event_id})
+        state.feedback.finish(event_id, (perf_counter() - started) * 1000, prediction=result.model_dump(exclude_none=True))
+        return result
+
+    @app.get("/rollouts")
+    def rollouts(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 20,
+                 offset: Annotated[int, Query(ge=0, le=2**63-1)] = 0) -> dict:
+        return request.app.state.feedback.rollouts(limit, offset)
+
+    @app.get("/rollouts/{rollout_id}/predictions")
+    def history(rollout_id: Annotated[str, ApiPath(pattern=RUN_ID)], request: Request,
+                limit: Annotated[int, Query(ge=1, le=100)] = 20,
+                offset: Annotated[int, Query(ge=0, le=2**63-1)] = 0) -> dict:
+        return request.app.state.feedback.history(rollout_id, limit, offset)
+
+    @app.post("/predictions/{canary_event_id}/feedback")
+    def label(canary_event_id: Annotated[str, ApiPath(pattern=RUN_ID)], payload: FeedbackRequest, request: Request) -> dict:
+        return request.app.state.feedback.label(canary_event_id, payload)
 
     @app.get("/metrics", include_in_schema=False)
     def scrape(request: Request):
