@@ -3,7 +3,7 @@ import json
 import pytest
 from mlflow import MlflowClient
 
-from src import evaluate_canary
+from src import evaluate_canary, verify_canary_rollout
 from src.api.canary import CanaryConfig, assigned_route
 from src.api.schemas import FeedbackRequest, PredictionRequest
 from src.monitoring.canary_feedback import CanaryFeedbackStore
@@ -71,12 +71,38 @@ def test_rollout_gate_advance_and_evidence(rollout, tmp_path, monkeypatch):
     assert run.info.status == "FINISHED" and run.data.metrics["challenger_qualified_labeled"] == 24
     with open(client.download_artifacts(saved["run_id"], "evidence/canary-rollout-review.json"), encoding="utf-8") as file:
         assert json.load(file) == saved
+    def verify(*, replay=True, run_id=saved["run_id"], selected=config, previous=None):
+        return verify_canary_rollout.verify_review(store.path, run_id, rollout_id, selected, tracking,
+                                                  tmp_path, tmp_path, tmp_path, replay=replay,
+                                                  previous_rollout_id=previous)
+    assert verify()["snapshot_sha256"] == saved["snapshot_sha256"]
+    with pytest.raises(ValueError, match="configuration"):
+        verify(selected=config.model_copy(update={"percentage": 25}))
+    with monkeypatch.context() as expired:
+        expired.setattr(verify_canary_rollout, "time", lambda: run.info.end_time / 1000 + 86401)
+        with pytest.raises(ValueError, match="24 hours"):
+            verify()
+    prior = store.open_rollout(config.model_copy(update={"percentage": 10}).model_dump())
+    store.begin(prior, events[0]["request_id"], "champion",
+                PredictionRequest(machine_type="L", air_temperature_k=338.0, process_temperature_k=348.0,
+                                  rotational_speed_rpm=1500, torque_nm=10.0, tool_wear_min=5))
+    with pytest.raises(ValueError, match="independent requests"):
+        verify(previous=prior)
     def stale(*args):
         raise ValueError("Approval revoked during the evaluation")
     monkeypatch.setattr(evaluate_canary, "verify_live_approval", stale)
     revoked = evaluate_canary.evaluate_rollout(store.path, rollout_id, tracking, tmp_path, tmp_path, tmp_path, allow_demo=True)
     assert revoked["decision"] == "rollback_review" and not revoked["approval_valid"]
     assert revoked["snapshot_sha256"] == saved["snapshot_sha256"]
+    with pytest.raises(ValueError, match="approval differs"):
+        verify()
+    with pytest.raises(ValueError, match="successful canary advance"):
+        verify(run_id=revoked["run_id"])
+    payload = PredictionRequest(machine_type="L", air_temperature_k=337.0, process_temperature_k=347.0,
+                                rotational_speed_rpm=1500, torque_nm=10.0, tool_wear_min=5)
+    store.begin(rollout_id, "new-after-review", "champion", payload)
+    with pytest.raises(ValueError, match="outcomes changed"):
+        verify(replay=False)
 
 
 def test_gate_holds_insufficient_labels_and_excludes_duplicates_and_overlap(rollout):

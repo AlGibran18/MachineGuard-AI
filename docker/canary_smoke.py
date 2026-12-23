@@ -63,6 +63,14 @@ def main(mode: str) -> None:
             return
         request_id = next(f"canary-check-{i}" for i in range(1000) if assignment(f"canary-check-{i}") == "challenger")
         result = client.post("/predict", json=PROBE, headers={"X-Request-ID": request_id}).raise_for_status().json()
+        if mode == "champion-only":
+            assert result["assigned_route"] == result["served_route"] == "champion"
+            assert result.get("fallback_reason") is None
+            health = client.get("/health").raise_for_status().json()
+            assert health["configured_percentage"] == 0 and not health["challenger_enabled"]
+            scrape({'machineguard_canary_challenger_enabled{job="machineguard-canary"}': 0})
+            print(json.dumps({"canary_mode": mode, "served_route": result["served_route"]}))
+            return
         assert result["assigned_route"] == "challenger"
         if mode == "fallback":
             assert result["served_route"] == "champion" and result["fallback_reason"]
