@@ -1,6 +1,6 @@
 # MachineGuard AI inference API
 
-Phase 7A serves the fitted XGBoost benchmark pipeline from a local MLflow run. Startup checks that the run finished and passed model verification, confirms the manifest and file digests, and checks the model's input schema and frozen threshold. If a check fails, the server stops during startup. A running server loads the fitted pipeline once and needs only the store and model files for prediction.
+The API serves the fitted XGBoost benchmark pipeline from a local MLflow run. Startup checks that the run finished and passed model verification, confirms the manifest and file digests, and checks the model's input schema and frozen threshold. If a check fails, the server stops during startup. A running server loads the fitted pipeline once and needs only the store and model files for prediction.
 
 ## Start the server
 
@@ -10,6 +10,7 @@ Use Python 3.12 and install the locked benchmark and MLflow requirements. If you
 python -m pip install -r requirements.txt -r requirements-mlflow.txt
 python -m src.data.restore_ai4i
 python -m src.track_experiment
+python -m src.prepare_detector
 export MACHINEGUARD_MODEL_RUN_ID=RUN_ID
 python -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
 ```
@@ -63,6 +64,120 @@ An alert is raised when the returned probability meets or exceeds the model's th
 
 Successful predictions receive a persisted prediction ID. Use `GET /predictions` for paginated history, `POST /predictions/{prediction_id}/feedback` for outcome feedback, and `GET /feedback/quality` for labeled model evaluation. [Feedback API and export guide](PREDICTION_FEEDBACK.md)
 
+## Analyze an observation
+
+`/explain`, `/detect-anomaly`, and `/analyze` accept the same six fields and validation rules as `/predict`.
+
+| Endpoint | Returns | Saved in prediction history |
+| --- | --- | --- |
+| `POST /explain` | Prediction fields and `explanation` | No |
+| `POST /detect-anomaly` | Anomaly score, threshold, flag, and detector identity | No |
+| `POST /analyze` | `prediction`, `explanation`, and `anomaly` | Yes, once per request |
+
+```bash
+curl -sS http://127.0.0.1:8000/analyze \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "machine_type": "M",
+    "air_temperature_k": 303.4,
+    "process_temperature_k": 311.7,
+    "rotational_speed_rpm": 1353,
+    "torque_nm": 44.1,
+    "tool_wear_min": 192
+  }'
+```
+
+This is the reference response with identifiers replaced and the last four contributions omitted.
+
+```json
+{
+  "prediction": {
+    "failure_probability": 0.2691360414028168,
+    "alert": true,
+    "decision_threshold": 0.2691360414028168,
+    "model_run_id": "RUN_ID",
+    "prediction_id": "PREDICTION_ID",
+    "predicted_at": "2026-01-01T00:00:00.000000+00:00"
+  },
+  "explanation": {
+    "method": "exact_tree_shap",
+    "model_family": "xgboost",
+    "base_margin": -3.4065465927124023,
+    "raw_margin": -0.9990103244781494,
+    "contributions": [
+      {"feature": "air_temperature_k", "value": 303.4, "contribution": 2.1914000511169434},
+      {"feature": "rotational_speed_rpm", "value": 1353, "contribution": 1.7859514951705933}
+    ],
+    "encoded_contributions": {
+      "Type_H": 0.004034415818750858,
+      "Type_L": -0.1138739064335823,
+      "Type_M": -0.016694791615009308,
+      "Air temperature [K]": 2.1914000511169434,
+      "Process temperature [K]": -0.09580791741609573,
+      "Rotational speed [rpm]": 1.7859514951705933,
+      "Torque [Nm]": -1.1885504722595215,
+      "Tool wear [min]": -0.15892253816127777
+    }
+  },
+  "anomaly": {
+    "anomaly_score": 0.5448724126877701,
+    "is_anomaly": false,
+    "anomaly_threshold": 0.6250994933966336,
+    "detector_model": "machineguard-ai4i-anomaly",
+    "detector_version": "1",
+    "detector_run_id": "DETECTOR_RUN_ID",
+    "reference_dataset_sha256": "dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e"
+  }
+}
+```
+
+### Read the explanation
+
+Contributions are in log-odds. `base_margin` plus all contributions equals `raw_margin`, and the logistic function converts `raw_margin` to `failure_probability`. A positive value raises the model output for this observation. It does not identify the physical cause of a failure.
+
+`contributions` lists the six inputs from the largest to the smallest absolute effect. The machine type value is the sum of its three one-hot columns, which appear separately in `encoded_contributions`.
+
+| `method` | Model | Calculation |
+| --- | --- | --- |
+| `exact_tree_shap` | XGBoost | Exact TreeSHAP on the fitted feature matrix |
+| `linear_log_odds` | Logistic Regression | Coefficient times transformed value, with the intercept as the base |
+
+The two methods use different baselines, so compare contribution sizes only within one model.
+
+Every explanation is checked against its margin and the served score. If a check fails, `/explain` returns `503`. `/analyze` still returns the prediction, omits `explanation`, and sets `explanation_error`.
+
+### Read the anomaly result
+
+The anomaly score measures how unusual the readings are relative to AI4I training rows without recorded failures. It is not a failure probability, and it can disagree with the failure alert. [Threshold and validation overlap](../reports/ISOLATION_FOREST_VALIDATION.md)
+
+## Anomaly detector artifact
+
+`python -m src.prepare_detector` fits the detector on the verified AI4I training split. It continues only when the threshold and the 22 validation flags match the published benchmark. The command saves the pipeline, threshold, validation scores, source commit, and library versions in an MLflow run, reloads the stored copy, and compares all 1,500 validation scores. It then registers the version as `machineguard-ai4i-anomaly` and moves the `reference` alias. Later calls reuse the detector while it passes verification.
+
+The detector is saved with Skops. Loading it requires trusting scikit-learn's internal tree type, which Skops flags because a crafted file could crash the process. MachineGuard therefore checks the manifest and file digests against MLflow before it opens the file. These checks detect changed files. They do not protect against someone who can rewrite both the MLflow database and the artifacts.
+
+Docker Compose prepares the detector with the model. If it is missing, changed, or saved with different library versions, the API logs the reason and continues to serve predictions. `/detect-anomaly` returns `503`, and `/analyze` omits `anomaly` and sets `anomaly_error`. Run the preparation again and restart the API to restore it.
+
+## Analysis through staging and the canary gateway
+
+| Service | `/explain` | `/analyze` | Anomaly result |
+| --- | --- | --- | --- |
+| Benchmark API, port 8000 | Yes | Yes | Included |
+| Staging and production APIs | Yes | Yes | Not included |
+| Canary gateway, port 8002 | No | Yes | Requested from the benchmark API |
+
+The gateway may serve two consecutive requests with different models. It therefore offers only `/analyze`, where the prediction and explanation come from one backend response. Routing, identity checks, fallback, and the outcome journal work as they do for `/predict`. A rejected explanation or an unavailable detector does not change routing. [Canary deployment](CANARY_DEPLOYMENT.md#analyze-traffic)
+
 ## Verification
 
 The local HTTP smoke run replayed all 1,500 AI4I validation observations. Every probability and alert matched the saved pipeline, with a maximum absolute probability difference of 0.0. The service returned 52 alerts, including the example at the exact decision threshold. The automated tests also cover readiness, invalid input, and failed startup for an unverified run or missing or corrupt model files.
+
+The same 1,500 observations were replayed through `/analyze` with eight parallel clients for both supported model families. Results were compared with the saved classifier and an independently fitted detector.
+
+| Check | XGBoost | Logistic Regression |
+| --- | ---: | ---: |
+| Maximum score difference | 0.0 | 3.6e-16 |
+| Maximum margin reconstruction error | 5.7e-06 | 1.8e-15 |
+| Maximum score error from the explained margin | 4.9e-08 | 5.6e-17 |
+| Maximum anomaly score difference | 0.0 | 0.0 |
+| Anomaly flags | 22 | 22 |

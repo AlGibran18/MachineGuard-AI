@@ -12,7 +12,10 @@ from fastapi.responses import JSONResponse
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
-from src.api.schemas import HealthResponse, PredictionRequest, PredictionResponse
+from src.api.analysis import explain
+from src.api.schemas import (
+    EXPLANATION_UNAVAILABLE, Explanation, HealthResponse, ModelAnalysis, PredictionRequest, PredictionResponse,
+)
 from src.evaluate_shadow import score_observation
 from src.final_promotion import load_production_model, production_identity, verify_live_production
 from src.model_registry import registry_lock
@@ -34,6 +37,14 @@ class StagingPrediction(PredictionResponse):
     approval_run_id: str
     deployment_id: str
     promotion_id: str | None = None
+
+
+class StagingExplanation(StagingPrediction):
+    explanation: Explanation
+
+
+class StagingAnalysis(ModelAnalysis):
+    prediction: StagingPrediction
 
 
 def create_app(*, production: bool = False) -> FastAPI:
@@ -85,14 +96,37 @@ def create_app(*, production: bool = False) -> FastAPI:
             check_approval(request)
             return StagingHealth(status="ready", **request.app.state.identity)
 
+    def score(payload: PredictionRequest, request: Request) -> StagingPrediction:
+        """Score with the pinned model. Callers hold the registry lock after checking the approval."""
+        artifact = request.app.state.artifact
+        probability = score_observation(artifact, payload.to_model_input())
+        return StagingPrediction(failure_probability=probability, alert=probability >= artifact.threshold,
+                                 decision_threshold=artifact.threshold, **request.app.state.identity)
+
     @app.post("/predict", response_model_exclude_none=True)
     def predict(payload: PredictionRequest, request: Request) -> StagingPrediction:
         with registry_lock(request.app.state.store):
             check_approval(request)
-            artifact = request.app.state.artifact
-            probability = score_observation(artifact, payload.to_model_input())
-            return StagingPrediction(failure_probability=probability, alert=probability >= artifact.threshold,
-                                     decision_threshold=artifact.threshold, **request.app.state.identity)
+            return score(payload, request)
+
+    @app.post("/explain", response_model_exclude_none=True)
+    def explain_prediction(payload: PredictionRequest, request: Request) -> StagingExplanation:
+        with registry_lock(request.app.state.store):
+            check_approval(request)
+            prediction = score(payload, request)
+            explanation = explain(request.app.state.artifact, payload, prediction.failure_probability)
+        if explanation is None:
+            raise HTTPException(status_code=503, detail=EXPLANATION_UNAVAILABLE)
+        return StagingExplanation(**prediction.model_dump(), explanation=explanation)
+
+    @app.post("/analyze", response_model_exclude_none=True)
+    def analyze(payload: PredictionRequest, request: Request) -> StagingAnalysis:
+        with registry_lock(request.app.state.store):
+            check_approval(request)
+            prediction = score(payload, request)
+            explanation = explain(request.app.state.artifact, payload, prediction.failure_probability)
+        return StagingAnalysis(prediction=prediction, explanation=explanation,
+                               explanation_error=None if explanation else EXPLANATION_UNAVAILABLE)
 
     return app
 

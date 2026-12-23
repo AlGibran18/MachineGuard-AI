@@ -193,6 +193,13 @@ def test_registered_candidate_reverification_and_mlflow_shadow_evidence(tmp_path
         response = api.post("/predict", json=prepared["probe"])
         assert response.status_code == 200
         assert response.json() == {**prepared["identity"], **prepared["expected"]}
+        explained = api.post("/explain", json=prepared["probe"]).json()
+        explanation = explained.pop("explanation")
+        assert explained == response.json()
+        assert explanation["model_family"] == prepared["selection"]["proof"]["challenger"]["model_family"]
+        assert api.post("/analyze", json=prepared["probe"]).json() == {
+            "prediction": response.json(), "explanation": explanation,
+        }
         assert api.post("/predict", json={}).status_code == 422
         assert api.get("/predictions").status_code == 404
         with monkeypatch.context() as patch:
@@ -201,7 +208,8 @@ def test_registered_candidate_reverification_and_mlflow_shadow_evidence(tmp_path
         approve_feedback.execute_decision(tracking, snapshots, benchmark, tmp_path, "demo", "revoke",
                                           "withdraw-staging", "reviewer", "Withdraw demo stage")
         assert api.get("/health").status_code == 503
-        assert api.post("/predict", json=prepared["probe"]).status_code == 503
+        for route in ("/predict", "/explain", "/analyze"):
+            assert api.post(route, json=prepared["probe"]).status_code == 503
         with pytest.raises(RuntimeError, match="completed approved selection"):
             with TestClient(staging_api.create_app()):
                 pass

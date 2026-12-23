@@ -82,3 +82,32 @@ tests:
       - eval_time: 5m
         alertname: MachineGuardPredictionServerErrors
         exp_alerts: []
+
+  - name: Server errors on analysis requests count toward the prediction error rate
+    interval: 30s
+    input_series:
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/analyze",status="200"}'
+        values: '0+8x12'
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/analyze",status="500"}'
+        values: '0+2x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MachineGuardPredictionServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Elevated MachineGuard prediction server errors
+              description: At least 10% of prediction responses were HTTP 5xx in the last five minutes, with at least 20 requests.
+
+  - name: Detector unavailability stays out of the prediction error rate
+    interval: 30s
+    input_series:
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/predict",status="200"}'
+        values: '0+10x12'
+      - series: 'machineguard_http_requests_total{job="machineguard-api",route="/detect-anomaly",status="503"}'
+        values: '0+20x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MachineGuardPredictionServerErrors
+        exp_alerts: []

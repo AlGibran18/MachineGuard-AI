@@ -57,8 +57,13 @@ snapshot() {
     docker compose exec -T dashboard python docker/smoke.py
 }
 
+analysis() {
+    docker compose exec -T dashboard python docker/analysis_smoke.py
+}
+
 bash docker/run_demo.sh "$release_a"
 prediction_a="$(snapshot)"
+analysis_a="$(analysis)"
 history_a="$(bash docker/run_demo.sh --status)"
 
 git commit --quiet --allow-empty -m 'Exercise a second MachineGuard release'
@@ -67,6 +72,7 @@ git branch recovery-fixture-b "$revision_b"
 release_b="$(publish_candidate release-b)"
 bash docker/run_demo.sh "$release_b"
 prediction_b="$(snapshot)"
+[[ "$(analysis | jq -cS '.anomaly')" == "$(jq -cS '.anomaly' <<< "$analysis_a")" ]]
 history_b="$(bash docker/run_demo.sh --status)"
 
 python3 - "$history_a" "$history_b" "$prediction_a" "$prediction_b" <<'PY'
@@ -169,7 +175,8 @@ echo 'The corrupt backup was rejected before creating a model volume.'
 python3 docker/recovery.py restore "$backup_archive"
 [[ "$(bash docker/run_demo.sh --status)" == "$restored" ]]
 [[ "$(snapshot)" == "$prediction_a" ]]
-echo 'Recovery into a fresh checkout and model volume preserved the release history and prediction.'
+[[ "$(analysis)" == "$analysis_a" ]]
+echo 'Recovery into a fresh checkout and model volume preserved the release history, prediction, and analysis.'
 
 if failure="$(python3 docker/recovery.py restore "$backup_archive" 2>&1)"; then
     echo 'Recovery accepted an existing release history.' >&2

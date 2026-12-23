@@ -4,6 +4,8 @@ The recovery command exports the Compose model volume and the two recorded healt
 
 For registry-driven releases, the database and artifact files also contain model versions, the champion alias, and evaluation evidence. The release records include the precise deployed version and gate evidence. Backup and recovery verify these bindings for both recorded deployments.
 
+The anomaly detector is stored in the same MLflow database and artifact directory, so the backup includes it. Restoring an older backup without a detector prepares a new one during recovery when the AI4I source is available.
+
 When prediction logging is enabled in the release, backup also includes an integrity-checked SQLite snapshot of prediction history and feedback. Older backups can be restored with an empty prediction history initialized by the new API. [Prediction history and feedback](PREDICTION_FEEDBACK.md)
 
 When final model promotion has recorded decisions, backup also snapshots `mlruns/final-promotions.db` under the registry lock with the tracking database and artifacts. This preserves the source-specific production alias's decision history. Keep the feedback snapshots, canary journal, and host staging and traffic-change journals separately. Recovery starts the recorded benchmark deployment; the [final production workflow](FINAL_MODEL_PROMOTION.md) requires its own verified serving action.

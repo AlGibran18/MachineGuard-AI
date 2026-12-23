@@ -93,6 +93,7 @@ stage_a="$(stage)"
 jq -e --arg version "$version_a" '.identity.model_version == $version and .identity.model_source == "demo"' <<< "$stage_a"
 canary
 canary_check traffic
+canary_check analysis
 canary
 cohort="$(outcome_check partial | jq -er '.rollout_id')"
 if review_result="$(rollout_review "$cohort")"; then
