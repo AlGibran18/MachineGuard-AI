@@ -370,6 +370,27 @@ def test_history_filters_are_sent_to_the_api(monkeypatch):
                         "date_from": "2026-01-01", "date_to": "2026-01-02"}
 
 
+@pytest.mark.parametrize("stored", [21, 41])
+def test_history_returns_to_the_last_page_that_has_predictions(monkeypatch, stored):
+    items = [record(index) for index in range(1, stored + 1)]
+    respond = serve_history(items)
+
+    def handler(request):
+        if request.url.path != "/predictions":
+            return respond(request)
+        offset, open_items = int(request.url.params["offset"]), [item for item in items if item["actual_failure"] is None]
+        return httpx.Response(200, json={"total": len(open_items), "limit": 20, "offset": offset, "items": open_items[offset:offset + 20]})
+
+    app = open_dashboard(monkeypatch, handler, "history")
+    app.session_state["filter_outcome"] = "missing"
+    app.session_state["page_outcome-missing"] = stored // 20 + 1
+    app.run()
+    assert len(app.dataframe[0].value) == 1
+    items[-1].update(actual_failure=1, feedback_source="demo", feedback_at="2026-01-01T01:00:00+00:00")
+    app.run()
+    assert not app.exception and len(app.dataframe[0].value) == 20
+
+
 def test_overview_uses_one_scope_and_ranks_open_investigations(monkeypatch):
     items = [
         record(6, failure_probability=0.95, is_anomaly=False), record(5, alert=False, failure_probability=0.1),

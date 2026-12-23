@@ -45,6 +45,10 @@ with api.create_client() as client, card("history"):
     page = st.session_state.get(page_key, 1)
     try:
         history = api.prediction_history(client, PAGE_SIZE, (page - 1) * PAGE_SIZE, active)
+        if not history.items and history.total:
+            # Recording an outcome can empty the last page of a filtered list.
+            page = st.session_state[page_key] = -(-history.total // PAGE_SIZE)
+            history = api.prediction_history(client, PAGE_SIZE, (page - 1) * PAGE_SIZE, active)
         quality = api.quality_report(client)
     except api.DashboardAPIError as error:
         st.warning(str(error))
