@@ -19,7 +19,7 @@ Open [MachineGuard API in Grafana](http://127.0.0.1:3000/d/machineguard-api/mach
 
 Compose binds Grafana to loopback and serves the demo in read-only Viewer mode. Grafana provisions the dashboard and its Prometheus data source from the versioned files under [`monitoring/grafana`](../monitoring/grafana). The configuration connects to Prometheus on the internal Compose network.
 
-The dashboard shows Prometheus scrape reachability, rejection and error counts, model alert counts, prediction requests by HTTP status, and the five-minute p95 latency for successful predictions. Request and alert counts reset when the API restarts. Prometheus retains its scraped history in the named volume.
+The dashboard shows Prometheus scrape reachability, rejection and error counts, model alert counts, prediction requests by HTTP status, and the five-minute p95 latency for successful predictions. Prediction panels combine `/predict` and `/analyze`, which the Streamlit dashboard uses. Request and alert counts reset when the API restarts. Prometheus retains its scraped history in the named volume.
 
 ## Metrics and queries
 
@@ -28,10 +28,10 @@ Request and duration labels contain a fixed route (`/health`, `/predict`, `/anal
 | Purpose | PromQL |
 | --- | --- |
 | API scrape is reachable | `up{job="machineguard-api"}` |
-| Prediction requests by HTTP status | `sum by (status) (machineguard_http_requests_total{route="/predict"})` |
-| Rejected readings over five minutes | `sum(increase(machineguard_http_requests_total{route="/predict",status="422"}[5m]))` |
+| Prediction requests by HTTP status | `sum by (status) (machineguard_http_requests_total{route=~"/predict|/analyze"})` |
+| Rejected readings over five minutes | `sum(increase(machineguard_http_requests_total{route=~"/predict|/analyze",status="422"}[5m]))` |
 | Server errors over five minutes | `sum(increase(machineguard_http_requests_total{status=~"5.."}[5m]))` |
-| 95th percentile response duration for successful predictions | `histogram_quantile(0.95, sum by (le) (rate(machineguard_http_request_duration_seconds_bucket{route="/predict",status="200"}[5m])))` |
+| 95th percentile response duration for successful predictions | `histogram_quantile(0.95, sum by (le) (rate(machineguard_http_request_duration_seconds_bucket{route=~"/predict|/analyze",status="200"}[5m])))` |
 | Predictions that raised an alarm | `machineguard_prediction_alerts_total` |
 
 The duration histogram measures time up to response headers. Rate and increase queries need multiple scrapes in the selected time window. [Prometheus query functions](https://prometheus.io/docs/prometheus/latest/querying/functions/)

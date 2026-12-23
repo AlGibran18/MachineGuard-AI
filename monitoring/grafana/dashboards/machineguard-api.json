@@ -40,14 +40,14 @@
     {
       "id": 2,
       "title": "Rejected predictions",
-      "description": "HTTP 422 responses on /predict since the API process started.",
+      "description": "HTTP 422 responses on /predict and /analyze since the API process started.",
       "type": "stat",
       "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
       "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(machineguard_http_requests_total{job=\"machineguard-api\",route=\"/predict\",status=\"422\"}) or vector(0)",
+          "expr": "sum(machineguard_http_requests_total{job=\"machineguard-api\",route=~\"/predict|/analyze\",status=\"422\"}) or vector(0)",
           "instant": true,
           "range": false
         }
@@ -94,14 +94,14 @@
     {
       "id": 5,
       "title": "Prediction requests by HTTP status",
-      "description": "Cumulative requests to /predict. Each counter resets when the API restarts.",
+      "description": "Cumulative requests to /predict and /analyze. Each counter resets when the API restarts.",
       "type": "timeseries",
       "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (status) (machineguard_http_requests_total{job=\"machineguard-api\",route=\"/predict\"})",
+          "expr": "sum by (status) (machineguard_http_requests_total{job=\"machineguard-api\",route=~\"/predict|/analyze\"})",
           "instant": false,
           "range": true,
           "legendFormat": "HTTP {{status}}"
@@ -121,7 +121,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(machineguard_http_request_duration_seconds_bucket{job=\"machineguard-api\",route=\"/predict\",status=\"200\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(machineguard_http_request_duration_seconds_bucket{job=\"machineguard-api\",route=~\"/predict|/analyze\",status=\"200\"}[5m])))",
           "instant": false,
           "range": true,
           "legendFormat": "p95"
