@@ -6,7 +6,7 @@ The local database defaults to `mlruns/predictions.sqlite3` (or `predictions.sql
 
 ## Record an outcome in the dashboard
 
-Start the [dashboard](DASHBOARD.md) or [Compose services](DOCKER_COMPOSE.md) and submit the readings. Open **Prediction History** to see recent predictions, their model identities, and existing feedback. Use the history page control to navigate older records. Select an unlabeled prediction and record the actual machine condition (failure or no failure) and its source.
+Start the [dashboard](DASHBOARD.md) or [Compose services](DOCKER_COMPOSE.md) and submit the readings. Open **Prediction History** and choose **Needs an outcome** to list the predictions without feedback. Select a row to open its readings, results, explanation, and model identity. Record the actual machine condition (failure or no failure) and its source in the same window.
 
 - **Demo / simulated outcome** records a synthetic or manually assigned demonstration label.
 - **Observed outcome** records an outcome supplied from an actual labeled observation.
@@ -25,7 +25,18 @@ curl -sS -X POST 'http://127.0.0.1:8000/predictions/PREDICTION_ID/feedback' \
 curl -sS 'http://127.0.0.1:8000/feedback/quality'
 ```
 
-The history endpoint accepts page sizes from 1 to 100 and nonnegative offsets. A feedback request requires a binary integer outcome and a source of `demo` or `observed`. Unknown IDs return HTTP 404, conflicting outcomes return HTTP 409, and invalid request data returns HTTP 422.
+The history endpoint accepts page sizes from 1 to 100 and nonnegative offsets. These optional filters can be combined.
+
+| Parameter | Values |
+| --- | --- |
+| `alert` | `true` or `false` |
+| `anomaly` | `flagged`, `in_range`, or `not_checked` |
+| `outcome` | `missing`, `recorded`, `failure`, or `no_failure` |
+| `date_from`, `date_to` | Inclusive UTC dates such as `2026-01-31` |
+
+`GET /predictions/{prediction_id}` returns one record with its explanation. The explanation is recomputed only when the loaded model made the prediction and reproduces the stored score. Otherwise, `explanation` is null and `explanation_error` gives the reason.
+
+A feedback request requires a binary integer outcome and a source of `demo` or `observed`. Unknown IDs return HTTP 404, conflicting outcomes return HTTP 409, and invalid request data returns HTTP 422.
 
 ## Model quality from feedback
 

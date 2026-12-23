@@ -13,6 +13,8 @@ docker compose --profile monitoring ps
 
 Open [Prometheus on port 9090](http://127.0.0.1:9090) for ad hoc queries. In Codespaces, forward port **9090** from the **Ports** panel with **Private** visibility and open the forwarded URL. Set `MACHINEGUARD_PROMETHEUS_PORT` before startup if the host port is busy. [GitHub Codespaces port forwarding](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
 
+The [Streamlit dashboard](DASHBOARD.md#read-the-monitoring-page) reads the same Prometheus data for its traffic and latency charts and lists the firing alerts.
+
 ## Open the Grafana dashboard
 
 Open [MachineGuard API in Grafana](http://127.0.0.1:3000/d/machineguard-api/machineguard-api). In Codespaces, forward port **3000** from the **Ports** panel with **Private** visibility. Open the forwarded URL and select **MachineGuard API** under **Dashboards**, or append `/d/machineguard-api/machineguard-api` to the forwarded URL. Set `MACHINEGUARD_GRAFANA_PORT` before startup if the port is busy.

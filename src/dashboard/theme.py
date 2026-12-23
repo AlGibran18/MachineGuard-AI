@@ -16,12 +16,16 @@ LOGO = (
 STYLES = """
 <style>
 [data-testid="stApp"], [data-testid="stHeader"] {background: #EDF2F5;}
-[class*="st-key-card_"] {background: #FFFFFF; box-shadow: 0 1px 2px rgba(11, 31, 46, .06);}
-[class*="st-key-card_kpi_"] {border-left-width: 4px;}
+[data-testid="stHeader"] {height: 2.5rem; min-height: 2.5rem;}
+[data-testid="stMainBlockContainer"] {padding: 2.75rem 2rem 2rem; max-width: 1500px;}
+[data-testid="stMainBlockContainer"] h1 {padding: 0 0 1rem;}
+[data-testid="stMainBlockContainer"] h3 {padding: 0 0 1rem;}
+[class*="st-key-card_"] {background: #FFFFFF; padding: .75rem 1rem; box-shadow: 0 1px 2px rgba(11, 31, 46, .06);}
+[class*="st-key-card_kpi_"] {border-left-width: 4px; padding: .5rem .85rem;}
 [class*="st-key-card_kpi_danger_"] {border-left-color: #C62F36;}
 [class*="st-key-card_kpi_warning_"] {border-left-color: #C77700;}
 [class*="st-key-card_kpi_good_"] {border-left-color: #0F8F84;}
-[data-testid="stMetricValue"] {font-weight: 600; font-variant-numeric: tabular-nums;}
-[data-testid="stMainBlockContainer"] {padding-top: 3.5rem; max-width: 1500px;}
+[data-testid="stMetricValue"] {font-weight: 600; font-variant-numeric: tabular-nums; padding-bottom: 0; line-height: 1.25;}
+@media (max-width: 640px) {[data-testid="stMainBlockContainer"] {padding: 2.75rem 1rem 2rem;}}
 </style>
 """

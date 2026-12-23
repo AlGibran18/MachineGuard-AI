@@ -14,6 +14,8 @@ INTEGER_LIMIT = int(np.iinfo(np.int64).max)
 EXPLANATION_UNAVAILABLE = "The explanation could not be verified against the served prediction."
 DETECTOR_UNAVAILABLE = "The verified anomaly detector is unavailable."
 REGISTRY_UNAVAILABLE = "The model registry could not be read."
+OTHER_MODEL = "The loaded model did not make this prediction, so its explanation is unavailable."
+DRIFT_UNAVAILABLE = "The drift reference is unavailable. Prepare the anomaly detector again, then restart the API."
 
 
 class PredictionRequest(BaseModel):
@@ -118,9 +120,98 @@ class PredictionRecord(PredictionResponse):
     readings: PredictionRequest
     anomaly_score: float | None = Field(default=None, allow_inf_nan=False)
     is_anomaly: bool | None = None
+    anomaly_threshold: float | None = None
+    detector_version: str | None = None
+    detector_run_id: str | None = None
     actual_failure: int | None = None
     feedback_source: Literal["demo", "observed"] | None = None
     feedback_at: str | None = None
+
+
+class PredictionDetail(PredictionRecord):
+    """A stored prediction with an explanation recomputed by the same model."""
+
+    explanation: Explanation | None = None
+    explanation_error: str | None = None
+
+
+class DriftFeature(BaseModel):
+    feature: str
+    metric: Literal["total_variation", "wasserstein_1"]
+    distance: float
+    sampling_limit: float
+    exceeds_limit: bool
+
+
+class DriftReport(BaseModel):
+    """Distance between recent predictions and the training data, with the variation expected from sampling."""
+
+    status: Literal["evaluated", "insufficient_data"]
+    predictions: int
+    minimum_predictions: int
+    window_predictions: int
+    reference_observations: int
+    first_predicted_at: str | None = None
+    last_predicted_at: str | None = None
+    features: list[DriftFeature] = []
+
+
+class GateEvidence(BaseModel):
+    """The latest promotion gate decision recorded for a registry version."""
+
+    path: str
+    operation: str
+    decision: str
+    evaluated_at: str
+    compared_with: str | None = None
+    replaced_version: str | None = None
+    false_positive_budget: int
+    reasons: list[str] = []
+    metrics: dict[str, float]
+    champion_metrics: dict[str, float] | None = None
+
+
+class VersionDetail(BaseModel):
+    version: str
+    run_id: str
+    status: str
+    model_family: str | None = None
+    previous_champion: str | None = None
+    decision_threshold: float | None = None
+    source_commit: str | None = None
+    dataset_sha256: str | None = None
+    manifest_sha256: str | None = None
+    metrics: dict[str, float]
+    evidence: GateEvidence | None = None
+    evidence_error: str | None = None
+
+
+class PromotionDecision(BaseModel):
+    action: Literal["promote", "rollback"]
+    state: Literal["pending", "applied", "interrupted"]
+    recorded_at: str
+    promotion_id: str | None = None
+    model_version: str | None = None
+
+
+class RolloutReview(BaseModel):
+    percentage: int
+    run_id: str
+    rollout_id: str
+
+
+class SourcePromotion(BaseModel):
+    """Approval and final promotion state of one feedback source."""
+
+    source: Literal["demo", "observed"]
+    registry_model: str
+    status: Literal["none", "approved", "production", "pending", "inconsistent"]
+    approved_version: str | None = None
+    production_version: str | None = None
+    promotion_id: str | None = None
+    approval_run_id: str | None = None
+    reviews: list[RolloutReview] = []
+    decisions: list[PromotionDecision] = []
 
 
 class ServedModel(BaseModel):

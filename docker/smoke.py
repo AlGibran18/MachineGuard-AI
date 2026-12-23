@@ -25,7 +25,15 @@ def main() -> None:
     with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10.0) as client:
         health = client.get("/health").raise_for_status().json()
         analysis = client.post("/analyze", json=SAMPLE_READING).raise_for_status().json()
+        detail = client.get(f"/predictions/{analysis['prediction']['prediction_id']}").raise_for_status().json()
+        drift = client.get("/drift").raise_for_status().json()
+        promotions = client.get("/promotions").raise_for_status().json()
+        deployment = client.get("/deployment").raise_for_status().json()
     response, explanation, anomaly = analysis["prediction"], analysis["explanation"], analysis["anomaly"]
+    assert detail["readings"] == SAMPLE_READING and detail["explanation"] == explanation
+    assert detail["detector_run_id"] == anomaly["detector_run_id"]
+    assert drift["reference_observations"] == 7000 and drift["predictions"] >= 1
+    assert {item["source"] for item in promotions} == {"demo", "observed"}
     assert health["status"] == "ready" and health["model_run_id"] == response["model_run_id"]
     assert health.get("model_version") == response.get("model_version")
     assert re.fullmatch(r"[a-f0-9]{32}", response["prediction_id"])
@@ -38,9 +46,15 @@ def main() -> None:
     assert "API online" in badges(dashboard)
     for page in ("history", "monitoring", "registry", "analysis"):
         dashboard.switch_page(f"views/{page}.py").run()
-        assert not dashboard.exception and not dashboard.warning and not dashboard.error, page
+        assert not dashboard.exception and not dashboard.error, page
+        # The registry page must point out a champion that is not deployed. No other warning is expected.
+        champion, serving = deployment["registry"]["champion"], deployment["model"]["version"]
+        differs = page == "registry" and champion is not None and champion != serving
+        warnings = [warning.value for warning in dashboard.warning]
+        assert len(warnings) == differs, (page, warnings)
+        assert not differs or f"Version {champion} is the champion" in warnings[0], warnings
         assert "API online" in badges(dashboard), page
-    dashboard.form_submit_button[0].click().run()
+    next(button for button in dashboard.button if button.label == "Run analysis").click().run()
     assert not dashboard.exception
     assert [(item.label, item.value) for item in dashboard.metric] == [
         ("Failure score", f"{response['failure_probability']:.2%}"),

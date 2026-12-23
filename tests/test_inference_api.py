@@ -131,8 +131,9 @@ def test_health_prediction_parity_and_inclusive_threshold(configured_model):
             "model_run_id": run_id,
         }
         assert set(client.get("/openapi.json").json()["paths"]) == {
-            "/health", "/predict", "/predictions", "/predictions/{prediction_id}/feedback", "/feedback/quality",
-            "/detect-anomaly", "/explain", "/analyze", "/deployment",
+            "/health", "/predict", "/predictions", "/predictions/{prediction_id}", "/predictions/{prediction_id}/feedback",
+            "/feedback/quality", "/detect-anomaly", "/explain", "/analyze", "/deployment", "/registry/versions/{version}",
+            "/promotions", "/drift",
         }
 
 

@@ -88,4 +88,6 @@ def test_history_from_an_earlier_release_gains_anomaly_columns(tmp_path):
     store.record(readings, prediction, anomaly)
     latest, first = store.history(10, 0).items
     assert (latest.anomaly_score, latest.is_anomaly) == (0.7, True)
+    assert (latest.anomaly_threshold, latest.detector_version, latest.detector_run_id) == (0.6, "1", "run-d")
+    assert store.get(earlier.prediction_id) == first and first.detector_run_id is None
     assert (first.prediction_id, first.anomaly_score, first.is_anomaly) == (earlier.prediction_id, None, None)

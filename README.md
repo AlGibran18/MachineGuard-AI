@@ -98,10 +98,14 @@ The experiment commands print JSON and accept `--data` for another path to an AI
 | `POST /explain` | The same score with verified contributions from the serving model |
 | `POST /detect-anomaly` | Isolation Forest score, threshold, flag, and detector identity |
 | `POST /analyze` | Prediction, explanation, and anomaly result in one response |
-| `GET /predictions` | Paginated prediction history |
+| `GET /predictions` | Prediction history with filters for alert, anomaly, outcome, and date |
+| `GET /predictions/{prediction_id}` | One prediction with its readings, results, explanation, and outcome |
 | `POST /predictions/{prediction_id}/feedback` | Recorded outcome for one prediction |
 | `GET /feedback/quality` | Model quality from labeled predictions |
+| `GET /drift` | Distance between recent predictions and the training data |
 | `GET /deployment` | Served model, anomaly detector, registry versions, and champion |
+| `GET /registry/versions/{version}` | Run, benchmark metrics, and gate evidence of one version |
+| `GET /promotions` | Approved and production versions with their promotion decisions |
 
 XGBoost explanations use exact TreeSHAP, and Logistic Regression explanations use coefficient contributions to the log-odds. The API withholds an explanation that does not reproduce the served score. [Request examples](docs/INFERENCE_API.md) · [Dashboard guide](docs/DASHBOARD.md)
 
@@ -259,17 +263,17 @@ MachineGuard-AI/
 │   │   ├── app.py                 # FastAPI model startup and inference endpoints
 │   │   ├── staging.py             # Isolated approved feedback model API
 │   │   ├── production.py          # Internal final promoted feedback model API
-│   │   ├── deployment.py          # Served model, release, and registry state
+│   │   ├── deployment.py          # Served model, gate evidence, and promotion state
 │   │   ├── canary.py              # Approval-aware routing and fallback gateway
 │   │   ├── metrics.py             # Request, latency, and alert metrics
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/
 │   │   ├── app.py                 # Navigation, API status, and page startup
 │   │   ├── client.py              # Service requests and error handling
-│   │   ├── components.py          # Shared cards, badges, and summary tables
+│   │   ├── components.py          # Shared cards, prediction details, and summary tables
 │   │   ├── explanation.py         # Contribution chart and table
 │   │   ├── theme.py               # Logo and card styles
-│   │   ├── trends.py              # Recent failure score chart
+│   │   ├── trends.py              # Failure score, drift, traffic, and latency charts
 │   │   └── views/                 # Overview, analysis, history, monitoring, and registry pages
 │   ├── data/
 │   │   ├── ai4i.py                # Benchmark source, path, and SHA-256
@@ -293,6 +297,7 @@ MachineGuard-AI/
 │   ├── monitoring/
 │   │   ├── drift.py               # Paired torque simulation and distribution metrics
 │   │   ├── feedback.py            # Prediction history, labels, and quality aggregation
+│   │   ├── live_drift.py          # Compare stored predictions with the training inputs
 │   │   └── canary_feedback.py     # Persistent canary rollout and outcome journal
 │   ├── dataset.py                 # Compatibility import for data validation
 │   ├── preprocessing.py           # Compatibility import for the feature pipeline

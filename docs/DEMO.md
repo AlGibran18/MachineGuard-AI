@@ -77,10 +77,11 @@ Observations A, C, and D were chosen for this demo to show different outcomes. T
 
 ## Continue the demo
 
-1. Open **Prediction History** and record an outcome for one prediction. Choose **demo** as the feedback source.
-2. Open the interactive API documentation at <http://127.0.0.1:8000/docs> when you use the Python path. The Compose API is not published on the host.
-3. With Compose, open the **MachineGuard API** dashboard in Grafana and compare the request counts with your actions.
-4. With Compose, stop the API with `docker compose stop api` and watch the availability alert in Alertmanager. Start it again with `docker compose --profile monitoring up --no-build --wait api`. [Alert delivery demo](MONITORING.md#alert-delivery-demo)
+1. Open **Overview** and check **Investigate first**. Observations B, C, and D appear there, and D comes first because it raised both an alert and an anomaly.
+2. Select a row to open its details and record an outcome. Choose **Demo / simulated outcome** as the feedback source.
+3. Open the interactive API documentation at <http://127.0.0.1:8000/docs> when you use the Python path. The Compose API is not published on the host.
+4. With Compose, open **Model Monitoring** and compare its traffic chart with the **MachineGuard API** dashboard in Grafana.
+5. With Compose, stop the API with `docker compose stop api` and watch the availability alert in Alertmanager. Start it again with `docker compose --profile monitoring up --no-build --wait api`. [Alert delivery demo](MONITORING.md#alert-delivery-demo)
 
 The staging, canary, and final promotion lifecycle needs qualified feedback cohorts. `docker/staging_smoke.sh` runs it from start to finish with synthetic feedback in an isolated Compose project. Set `MACHINEGUARD_IMAGE` to a digest-pinned image that matches the checkout first.
 
