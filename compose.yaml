@@ -48,6 +48,9 @@ services:
     pull_policy: never
     environment:
       MACHINEGUARD_API_URL: http://api:8000
+      MACHINEGUARD_STAGING_URL: http://staging-api:8001
+      MACHINEGUARD_CANARY_URL: http://canary-api:8002
+      MACHINEGUARD_PRODUCTION_URL: http://production-api:8003
     command: [python, -m, streamlit, run, src/dashboard/app.py, --server.headless, "true", --server.address, "0.0.0.0", --server.port, "8501", --browser.gatherUsageStats, "false"]
     depends_on:
       api:

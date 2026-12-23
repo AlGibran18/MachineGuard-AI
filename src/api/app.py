@@ -18,10 +18,11 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from src import __version__
 from src.anomaly.artifacts import load_reference_detector
 from src.api.analysis import detect, explain, logger
+from src.api.deployment import describe_deployment, served_model
 from src.api.metrics import ApiMetrics
 from src.api.schemas import (
-    DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, AnalysisResponse, AnomalyResponse, ExplainedPrediction,
-    FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
+    DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, AnalysisResponse, AnomalyResponse, DeploymentResponse,
+    ExplainedPrediction, FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
     QualityReport,
 )
 from src.models.artifacts import ModelArtifact, load_serving_artifact
@@ -62,6 +63,8 @@ def create_app() -> FastAPI:
         except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
             raise RuntimeError(f"Could not load verified MLflow run {selection.run_id}. {error}") from error
         app.state.selection = selection
+        app.state.registry_client = client
+        app.state.served_model = served_model(run, selection, app.state.artifact.threshold)
         try:
             app.state.detector = load_reference_detector(client)
         except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
@@ -79,6 +82,8 @@ def create_app() -> FastAPI:
         finally:
             del app.state.artifact
             del app.state.selection
+            del app.state.registry_client
+            del app.state.served_model
             del app.state.detector
             del app.state.feedback
 
@@ -119,6 +124,11 @@ def create_app() -> FastAPI:
         selection: ModelSelection = request.app.state.selection
         return HealthResponse(status="ready", model_run_id=selection.run_id, model_version=selection.model_version)
 
+    @app.get("/deployment")
+    def deployment(request: Request) -> DeploymentResponse:
+        state = request.app.state
+        return describe_deployment(state.registry_client, state.served_model, state.detector)
+
     def score(payload: PredictionRequest, request: Request) -> PredictionResponse:
         artifact: ModelArtifact = request.app.state.artifact
         probability = float(artifact.pipeline.predict_proba(payload.to_model_input())[0, 1])
@@ -130,8 +140,10 @@ def create_app() -> FastAPI:
             model_version=request.app.state.selection.model_version,
         )
 
-    def record(payload: PredictionRequest, request: Request, prediction: PredictionResponse) -> PredictionResponse:
-        prediction = request.app.state.feedback.record(payload, prediction)
+    def record(
+        payload: PredictionRequest, request: Request, prediction: PredictionResponse, anomaly: AnomalyResponse | None = None,
+    ) -> PredictionResponse:
+        prediction = request.app.state.feedback.record(payload, prediction, anomaly)
         if prediction.alert:
             metrics.alerts.inc()
         return prediction
@@ -161,7 +173,7 @@ def create_app() -> FastAPI:
         detector = request.app.state.detector
         anomaly = detect(detector, payload) if detector is not None else None
         return AnalysisResponse(
-            prediction=record(payload, request, prediction),
+            prediction=record(payload, request, prediction, anomaly),
             explanation=explanation,
             explanation_error=None if explanation else EXPLANATION_UNAVAILABLE,
             anomaly=anomaly,

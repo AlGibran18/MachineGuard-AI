@@ -16,7 +16,7 @@ METHODS = {
     "linear_log_odds": "Coefficient contributions of the Logistic Regression model",
 }
 RAISES, LOWERS, NEUTRAL = "Raises the score", "Lowers the score", "No effect"
-COLORS = {RAISES: "#e34948", LOWERS: "#2a78d6"}
+COLORS = {RAISES: "#D64545", LOWERS: "#0B8FA3"}
 
 
 def contribution_table(explanation: Explanation) -> pd.DataFrame:

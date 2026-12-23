@@ -10,5 +10,17 @@ toolbarMode = "viewer"
 base = "light"
 primaryColor = "#00736B"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F1F6F6"
+secondaryBackgroundColor = "#F4F8F9"
 textColor = "#142C36"
+borderColor = "#D3DEE3"
+baseRadius = "0.5rem"
+headingFontSizes = ["1.9rem", "1.5rem", "1.15rem"]
+metricValueFontSize = "1.9rem"
+dataframeHeaderBackgroundColor = "#EDF2F5"
+
+[theme.sidebar]
+backgroundColor = "#0B1F2E"
+secondaryBackgroundColor = "#17394A"
+textColor = "#DCE8ED"
+borderColor = "#234557"
+primaryColor = "#3CC4B6"

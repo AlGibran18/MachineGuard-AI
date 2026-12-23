@@ -64,6 +64,8 @@ An alert is raised when the returned probability meets or exceeds the model's th
 
 Successful predictions receive a persisted prediction ID. Use `GET /predictions` for paginated history, `POST /predictions/{prediction_id}/feedback` for outcome feedback, and `GET /feedback/quality` for labeled model evaluation. [Feedback API and export guide](PREDICTION_FEEDBACK.md)
 
+`GET /deployment` describes the loaded model, its benchmark metrics, the anomaly detector, and the release. It also reads the registered versions and the champion alias from the MLflow store on each request, because the champion can change while the API runs. If the registry cannot be read, `registry` is null and `registry_error` gives the reason. The other fields remain available.
+
 ## Analyze an observation
 
 `/explain`, `/detect-anomaly`, and `/analyze` accept the same six fields and validation rules as `/predict`.

@@ -13,6 +13,7 @@ FLOAT_LIMIT = float(np.finfo(np.float32).max)
 INTEGER_LIMIT = int(np.iinfo(np.int64).max)
 EXPLANATION_UNAVAILABLE = "The explanation could not be verified against the served prediction."
 DETECTOR_UNAVAILABLE = "The verified anomaly detector is unavailable."
+REGISTRY_UNAVAILABLE = "The model registry could not be read."
 
 
 class PredictionRequest(BaseModel):
@@ -115,9 +116,51 @@ class PredictionRecord(PredictionResponse):
     prediction_id: str
     predicted_at: str
     readings: PredictionRequest
+    anomaly_score: float | None = Field(default=None, allow_inf_nan=False)
+    is_anomaly: bool | None = None
     actual_failure: int | None = None
     feedback_source: Literal["demo", "observed"] | None = None
     feedback_at: str | None = None
+
+
+class ServedModel(BaseModel):
+    run_id: str
+    version: str | None = None
+    model_family: str | None = None
+    decision_threshold: float
+    source_commit: str | None = None
+    dataset_sha256: str | None = None
+    metrics: dict[str, float]
+
+
+class DetectorDeployment(BaseModel):
+    model: str
+    version: str
+    run_id: str
+    anomaly_threshold: float
+
+
+class RegisteredVersion(BaseModel):
+    version: str
+    run_id: str | None
+    status: str
+
+
+class RegistryState(BaseModel):
+    model: str
+    champion: str | None
+    versions: list[RegisteredVersion]
+
+
+class DeploymentResponse(BaseModel):
+    """The model loaded by this API with the current registry state."""
+
+    api_version: str
+    image_revision: str | None = None
+    model: ServedModel
+    detector: DetectorDeployment | None = None
+    registry: RegistryState | None = None
+    registry_error: str | None = None
 
 
 class PredictionHistory(BaseModel):

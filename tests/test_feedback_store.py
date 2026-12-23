@@ -1,15 +1,17 @@
 import csv
 import hashlib
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 import pytest
 
 pytest.importorskip("pydantic")
 
-from src.api.schemas import FeedbackRequest, PredictionRequest, PredictionResponse
+from src.api.schemas import AnomalyResponse, FeedbackRequest, PredictionRequest, PredictionResponse
 from src.export_feedback import export_feedback
 from src.features.schema import FEATURE_COLUMNS, TARGET_COLUMN
-from src.monitoring.feedback import FeedbackStore
+from src.monitoring.feedback import ANOMALY_COLUMNS, FeedbackStore
 
 
 def test_export_feedback_separates_sources_and_preserves_model_lineage(tmp_path):
@@ -65,3 +67,25 @@ def test_export_excludes_prediction_ids_and_predictor_groups(tmp_path):
     with pytest.raises(ValueError, match="No independent"):
         export_feedback(store.path, "demo", tmp_path / "empty.csv",
                         exclude_prediction_ids={record.prediction_id for record in [*duplicates, id_match, independent]})
+
+
+def test_history_from_an_earlier_release_gains_anomaly_columns(tmp_path):
+    path = tmp_path / "predictions.sqlite3"
+    store = FeedbackStore(path)
+    store.initialize()
+    readings = PredictionRequest(machine_type="L", air_temperature_k=300.0, process_temperature_k=310.0,
+                                 rotational_speed_rpm=1350, torque_nm=40.0, tool_wear_min=100)
+    prediction = PredictionResponse(failure_probability=0.75, alert=True, decision_threshold=0.5, model_run_id="run-a")
+    earlier = store.record(readings, prediction)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        for column in ANOMALY_COLUMNS:
+            connection.execute(f"ALTER TABLE predictions DROP COLUMN {column}")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(lambda _: FeedbackStore(path).initialize(), range(2)))
+    anomaly = AnomalyResponse(anomaly_score=0.7, is_anomaly=True, anomaly_threshold=0.6, detector_model="detector",
+                              detector_version="1", detector_run_id="run-d", reference_dataset_sha256="c" * 64)
+    store.record(readings, prediction, anomaly)
+    latest, first = store.history(10, 0).items
+    assert (latest.anomaly_score, latest.is_anomaly) == (0.7, True)
+    assert (first.prediction_id, first.anomaly_score, first.is_anomaly) == (earlier.prediction_id, None, None)

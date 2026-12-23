@@ -6,7 +6,7 @@ The local database defaults to `mlruns/predictions.sqlite3` (or `predictions.sql
 
 ## Record an outcome in the dashboard
 
-Start the [dashboard](DASHBOARD.md) or [Compose services](DOCKER_COMPOSE.md) and submit the readings. Open the **History and feedback** tab and select **Load or refresh prediction history** to see recent predictions, their model identities, and existing feedback. Use the history page control to navigate older records. Select an unlabeled prediction and record the actual machine condition (failure or no failure) and its source.
+Start the [dashboard](DASHBOARD.md) or [Compose services](DOCKER_COMPOSE.md) and submit the readings. Open **Prediction History** to see recent predictions, their model identities, and existing feedback. Use the history page control to navigate older records. Select an unlabeled prediction and record the actual machine condition (failure or no failure) and its source.
 
 - **Demo / simulated outcome** records a synthetic or manually assigned demonstration label.
 - **Observed outcome** records an outcome supplied from an actual labeled observation.

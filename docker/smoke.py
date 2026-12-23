@@ -15,6 +15,12 @@ SAMPLE_READING = {
 }
 
 
+def badges(app: AppTest) -> list[str]:
+    """Read badge labels without their color and icon markup."""
+    text = " ".join(item.value for item in app.markdown)
+    return [re.sub(r"^:material/\w+:\s*", "", label) for label in re.findall(r":\w+-badge\[([^\]]*)\]", text)]
+
+
 def main() -> None:
     with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10.0) as client:
         health = client.get("/health").raise_for_status().json()
@@ -29,12 +35,16 @@ def main() -> None:
 
     entrypoint = Path(__file__).resolve().parents[1] / "src" / "dashboard" / "app.py"
     dashboard = AppTest.from_file(str(entrypoint), default_timeout=20).run()
-    assert not dashboard.exception and dashboard.success[0].value == "Prediction API ready"
+    assert "API online" in badges(dashboard)
+    for page in ("history", "monitoring", "registry", "analysis"):
+        dashboard.switch_page(f"views/{page}.py").run()
+        assert not dashboard.exception and not dashboard.warning and not dashboard.error, page
+        assert "API online" in badges(dashboard), page
     dashboard.form_submit_button[0].click().run()
     assert not dashboard.exception
     assert [(item.label, item.value) for item in dashboard.metric] == [
-        ("Failure score", f"{response['failure_probability']:.4%}"),
-        ("Alert threshold", f"{response['decision_threshold']:.4%}"),
+        ("Failure score", f"{response['failure_probability']:.2%}"),
+        ("Alert threshold", f"{response['decision_threshold']:.2%}"),
         ("Anomaly score", f"{anomaly['anomaly_score']:.4f}"),
         ("Anomaly threshold", f"{anomaly['anomaly_threshold']:.4f}"),
     ]
@@ -46,11 +56,9 @@ def main() -> None:
     if response.get("model_version") is not None:
         assert f"Registry model version {response['model_version']}" in [caption.value for caption in dashboard.caption]
     expected = "Failure alert" if response["alert"] else "No failure alert"
-    messages = dashboard.warning if response["alert"] else dashboard.success
-    assert expected in [message.value for message in messages]
+    assert expected in badges(dashboard)
     expected = "Unusual readings" if anomaly["is_anomaly"] else "Within the reference range"
-    messages = dashboard.warning if anomaly["is_anomaly"] else dashboard.success
-    assert expected in [message.value for message in messages]
+    assert expected in badges(dashboard)
     print(json.dumps({key: value for key, value in response.items() if key not in ("prediction_id", "predicted_at")}, sort_keys=True))
 
 

@@ -51,7 +51,7 @@ python -m streamlit run src/dashboard/app.py --server.address 127.0.0.1 --server
 
 ## Four observations to try
 
-Enter these readings in the dashboard and select **Analyze readings**. The alert threshold is 26.91% for failure risk and 0.6251 for the anomaly score. The dashboard shows two more decimals for failure risk.
+Open **Predictive Analysis**, enter these readings, and select **Run analysis**. The alert threshold is 26.91% for failure risk and 0.6251 for the anomaly score.
 
 | Input | A. Typical | B. At the threshold | C. Worn tool | D. Unusual conditions |
 | --- | ---: | ---: | ---: | ---: |
@@ -77,7 +77,7 @@ Observations A, C, and D were chosen for this demo to show different outcomes. T
 
 ## Continue the demo
 
-1. Open **History and feedback**, load the history, and record an outcome for one prediction. Choose **demo** as the feedback source.
+1. Open **Prediction History** and record an outcome for one prediction. Choose **demo** as the feedback source.
 2. Open the interactive API documentation at <http://127.0.0.1:8000/docs> when you use the Python path. The Compose API is not published on the host.
 3. With Compose, open the **MachineGuard API** dashboard in Grafana and compare the request counts with your actions.
 4. With Compose, stop the API with `docker compose stop api` and watch the availability alert in Alertmanager. Start it again with `docker compose --profile monitoring up --no-build --wait api`. [Alert delivery demo](MONITORING.md#alert-delivery-demo)

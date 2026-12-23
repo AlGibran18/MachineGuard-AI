@@ -1,11 +1,14 @@
-"""Read readiness, analyses, and prediction history from the configured FastAPI server."""
+"""Read analyses, prediction history, and deployment state from the configured MachineGuard services."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 import httpx
+from prometheus_client.parser import text_string_to_metric_families
 
 from src.api.schemas import (
-    AnalysisResponse, FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, QualityReport,
+    AnalysisResponse, DeploymentResponse, FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, QualityReport,
 )
 
 
@@ -17,6 +20,35 @@ FIELD_LABELS = {
     "torque_nm": "Torque",
     "tool_wear_min": "Tool wear",
 }
+
+
+MODEL_ROUTES = ("/analyze", "/predict", "/explain", "/detect-anomaly")
+# Optional services on the Compose network. They run only with their own Compose profile.
+STAGES = (
+    ("Staging", "Approved candidate", "MACHINEGUARD_STAGING_URL"),
+    ("Canary gateway", "Gradual traffic", "MACHINEGUARD_CANARY_URL"),
+    ("Production", "Final promoted model", "MACHINEGUARD_PRODUCTION_URL"),
+)
+STAGE_TIMEOUT_SECONDS = 4.0
+
+
+@dataclass(frozen=True)
+class RouteMetrics:
+    route: str
+    requests: int
+    rejected: int
+    errors: int
+    mean_ms: float | None
+
+
+@dataclass(frozen=True)
+class ServiceStatus:
+    stage: str
+    purpose: str
+    status: str
+    color: str
+    detail: str
+    model_run_id: str | None = None
 
 
 class DashboardAPIError(Exception):
@@ -109,3 +141,71 @@ def submit_feedback(client: httpx.Client, prediction_id: str, feedback: Feedback
         return PredictionRecord.model_validate(response.json(), strict=True)
     except (httpx.HTTPError, ValueError) as error:
         raise DashboardAPIError("Could not save the feedback. Try again.") from error
+
+
+def deployment(client: httpx.Client) -> DeploymentResponse:
+    try:
+        response = client.get("/deployment").raise_for_status()
+        return DeploymentResponse.model_validate(response.json(), strict=True)
+    except (httpx.HTTPError, ValueError) as error:
+        raise DashboardAPIError("Deployment details are unavailable. Refresh and try again.") from error
+
+
+def service_metrics(client: httpx.Client) -> list[RouteMetrics]:
+    """Summarize the Prometheus counters of the model routes since the API started."""
+    try:
+        text = client.get("/metrics").raise_for_status().text
+        samples = [sample for family in text_string_to_metric_families(text) for sample in family.samples]
+    except (httpx.HTTPError, ValueError) as error:
+        raise DashboardAPIError("API metrics are unavailable. Refresh and try again.") from error
+
+    def total(name: str, route: str, statuses: str = "") -> float:
+        return sum(sample.value for sample in samples if sample.name == name and sample.labels.get("route") == route
+                   and sample.labels.get("status", "").startswith(statuses))
+
+    routes = []
+    for route in MODEL_ROUTES:
+        count = total("machineguard_http_request_duration_seconds_count", route)
+        seconds = total("machineguard_http_request_duration_seconds_sum", route)
+        routes.append(RouteMetrics(
+            route=route, requests=int(total("machineguard_http_requests_total", route)),
+            rejected=int(total("machineguard_http_requests_total", route, "4")),
+            errors=int(total("machineguard_http_requests_total", route, "5")),
+            mean_ms=seconds / count * 1000 if count else None,
+        ))
+    return routes
+
+
+def _stage_status(stage: str, purpose: str, url: str | None) -> ServiceStatus:
+    if not url:
+        return ServiceStatus(stage, purpose, "Not configured", "gray", "Available with Docker Compose")
+    try:
+        response = httpx.get(f"{url.rstrip('/')}/health", timeout=STAGE_TIMEOUT_SECONDS)
+    except httpx.ConnectError:
+        return ServiceStatus(stage, purpose, "Not running", "gray", "No active release at this stage")
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return ServiceStatus(stage, purpose, "No response", "orange", "The health check did not complete")
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if response.status_code != 200 or not isinstance(body, dict):
+        return ServiceStatus(stage, purpose, "Unhealthy", "red", f"HTTP {response.status_code}")
+    if "challenger_enabled" in body:
+        if body.get("disabled_reason"):
+            return ServiceStatus(stage, purpose, "Fallback", "orange", "All traffic returned to the champion")
+        return ServiceStatus(stage, purpose, "Ready", "green", f"{body.get('configured_percentage')}% of traffic to the candidate")
+    run_id = body.get("model_run_id")
+    return ServiceStatus(stage, purpose, "Ready", "green", f"Registry version {body.get('model_version')}",
+                         run_id if isinstance(run_id, str) else None)
+
+
+def service_status(health: HealthResponse) -> list[ServiceStatus]:
+    """Check the optional stages in parallel, so one slow stage does not add to the others."""
+    benchmark = ServiceStatus(
+        "Benchmark API", "Dashboard predictions", "Ready", "green",
+        f"Registry version {health.model_version}" if health.model_version else "Verified benchmark run", health.model_run_id,
+    )
+    with ThreadPoolExecutor(len(STAGES)) as pool:
+        optional = pool.map(lambda item: _stage_status(item[0], item[1], os.getenv(item[2])), STAGES)
+        return [benchmark, *optional]

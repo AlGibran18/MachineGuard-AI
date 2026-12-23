@@ -55,7 +55,7 @@ flowchart LR
 | Explainability | Use the fitted feature names from the verified XGBoost artifact. Reconstruct validation margins with TreeSHAP and report global and individual contributions. | [TreeSHAP report](../reports/XGBOOST_EXPLAINABILITY.md) |
 | Analysis serving | Persist the detector under a verified registry alias. Return anomaly results and explanations that reproduce the score of the model that served the request. | [Analysis API](INFERENCE_API.md#analyze-an-observation) · [Detector artifact](../src/anomaly/artifacts.py) |
 | Serving | At startup, check the verified run and artifact digests. Keep the fitted pipeline in memory and return predictions with its threshold and run ID. | [FastAPI contract](INFERENCE_API.md) |
-| Dashboard | Send form readings to the analysis endpoint. Show failure risk, anomaly results, feature contributions, model identity, history, and request errors in the browser. | [Streamlit setup](DASHBOARD.md) |
+| Dashboard | Send form readings to the analysis endpoint. Show failure risk, anomaly results, feature contributions, prediction history, API monitoring, registry versions, and the state of each serving stage in the browser. | [Streamlit setup](DASHBOARD.md) |
 | API monitoring | Export request counts, response duration, and prediction alerts. Prometheus scrapes the API on the Compose network. | [Monitoring guide](MONITORING.md) |
 | Batch drift monitoring | Reconstruct the training and validation partitions using the verified run. Compare feature and score distributions before and after a simulated torque offset on the validation rows. | [Drift report](../reports/DRIFT_MONITORING.md) |
 | Compose runtime | Prepare a verified MLflow run at a stable volume path. Start the dashboard after the API is healthy and publish the dashboard port. | [Compose setup](DOCKER_COMPOSE.md) |
@@ -91,7 +91,7 @@ flowchart LR
     Grafana["Grafana :3000"] --> Prometheus
 ```
 
-The dashboard always uses the benchmark API. The staging, canary, and production services start only for the feedback model lifecycle, and the monitoring services start with the `monitoring` profile.
+The dashboard always sends predictions to the benchmark API and only reads the health route of the other serving stages. The staging, canary, and production services start only for the feedback model lifecycle, and the monitoring services start with the `monitoring` profile.
 
 ## Release architecture
 

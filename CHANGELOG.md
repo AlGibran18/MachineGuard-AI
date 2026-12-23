@@ -14,8 +14,9 @@ The first complete release of MachineGuard AI, a predictive maintenance benchmar
 ### Serving
 
 - FastAPI endpoints for prediction, explanation, anomaly detection, and combined analysis.
-- Streamlit dashboard with failure risk, anomaly check, feature contributions, history, and feedback.
-- Persistent prediction history with outcome feedback and quality reports.
+- Read-only deployment endpoint with the served model, registry versions, and champion.
+- Streamlit dashboard with pages for the overview, predictive analysis, prediction history, model monitoring, and model registry.
+- Persistent prediction history with anomaly results, outcome feedback, and quality reports. Existing history databases gain the anomaly columns at startup.
 
 ### MLOps
 

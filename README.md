@@ -6,7 +6,7 @@
 
 MachineGuard AI estimates whether a machine operating condition is associated with a recorded failure, checks how unusual the readings are, and explains each score. It also covers the path from a verified dataset to monitored and reversible model releases.
 
-![MachineGuard dashboard with failure risk, anomaly check, and feature contributions](docs/images/dashboard.png)
+![MachineGuard dashboard with a failure alert, anomaly score, and feature contributions](docs/images/dashboard.png)
 
 The project uses the synthetic **AI4I 2020 Predictive Maintenance Dataset**. Its results describe this benchmark and do not establish performance on real equipment.
 
@@ -51,7 +51,7 @@ docker compose run --rm prepare-model
 docker compose up --wait
 ```
 
-Open the dashboard at <http://127.0.0.1:8501> and select **Analyze readings**. The preparation step downloads and verifies the dataset, trains the fixed benchmark, and stores the verified model in a named volume.
+Open the dashboard at <http://127.0.0.1:8501>, open **Predictive Analysis**, and select **Run analysis**. The preparation step downloads and verifies the dataset, trains the fixed benchmark, and stores the verified model in a named volume.
 
 To include Prometheus, Alertmanager, and Grafana, start the stack with `docker compose --profile monitoring up --wait`. The [demo guide](docs/DEMO.md) also covers setup without Docker and four observations with different outcomes. For ports, stopping, and troubleshooting, see the [Compose guide](docs/DOCKER_COMPOSE.md).
 
@@ -101,6 +101,7 @@ The experiment commands print JSON and accept `--data` for another path to an AI
 | `GET /predictions` | Paginated prediction history |
 | `POST /predictions/{prediction_id}/feedback` | Recorded outcome for one prediction |
 | `GET /feedback/quality` | Model quality from labeled predictions |
+| `GET /deployment` | Served model, anomaly detector, registry versions, and champion |
 
 XGBoost explanations use exact TreeSHAP, and Logistic Regression explanations use coefficient contributions to the log-odds. The API withholds an explanation that does not reproduce the served score. [Request examples](docs/INFERENCE_API.md) · [Dashboard guide](docs/DASHBOARD.md)
 
@@ -190,7 +191,7 @@ MachineGuard-AI/
 │   ├── PROGRESSIVE_CANARY_ROLLOUT.md # Evidence-bound traffic promotion and rollback
 │   ├── FINAL_MODEL_PROMOTION.md   # Source-scoped full deployment and final rollback
 │   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
-│   ├── images/                    # Dashboard screenshot
+│   ├── images/                    # Dashboard screenshots
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria
@@ -258,13 +259,18 @@ MachineGuard-AI/
 │   │   ├── app.py                 # FastAPI model startup and inference endpoints
 │   │   ├── staging.py             # Isolated approved feedback model API
 │   │   ├── production.py          # Internal final promoted feedback model API
+│   │   ├── deployment.py          # Served model, release, and registry state
 │   │   ├── canary.py              # Approval-aware routing and fallback gateway
 │   │   ├── metrics.py             # Request, latency, and alert metrics
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/
-│   │   ├── app.py                 # Analysis form, results, history, and feedback
-│   │   ├── client.py              # FastAPI requests and error handling
-│   │   └── explanation.py         # Contribution chart and table
+│   │   ├── app.py                 # Navigation, API status, and page startup
+│   │   ├── client.py              # Service requests and error handling
+│   │   ├── components.py          # Shared cards, badges, and summary tables
+│   │   ├── explanation.py         # Contribution chart and table
+│   │   ├── theme.py               # Logo and card styles
+│   │   ├── trends.py              # Recent failure score chart
+│   │   └── views/                 # Overview, analysis, history, monitoring, and registry pages
 │   ├── data/
 │   │   ├── ai4i.py                # Benchmark source, path, and SHA-256
 │   │   ├── feedback_snapshots.py  # Content-addressed feedback versions
