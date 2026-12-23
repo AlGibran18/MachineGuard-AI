@@ -1,3 +1,7 @@
+# A fixed address stops Streamlit from looking up and logging the public IP address of the host at startup.
+[browser]
+serverAddress = "localhost"
+
 [client]
 toolbarMode = "viewer"
 

@@ -20,6 +20,7 @@ from src.data.restore_ai4i import restore_ai4i
 from src.models.artifacts import load_serving_artifact
 from src.models.deployment import ModelSelection, resolve_champion, verify_registry_binding
 from src.prepare_detector import create_detector, existing_detector
+from src.source_revision import source_revision
 from src.track_experiment import tracking_uri
 
 
@@ -121,9 +122,10 @@ def main() -> None:
     checkout_revision = ""
     registered_mode = args.stage_champion or args.stage_registered or args.activate_registered
     if image_revision or args.reuse or args.stage or args.stage_run or args.activate_run or registered_mode:
-        checkout_revision = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=WORKSPACE, text=True
-        ).strip()
+        try:
+            checkout_revision = source_revision(WORKSPACE)
+        except (OSError, ValueError) as error:
+            sys.exit(str(error))
         if image_revision and checkout_revision != image_revision:
             sys.exit(f"Image revision {image_revision} requires a matching Git checkout. Found {checkout_revision}.")
 

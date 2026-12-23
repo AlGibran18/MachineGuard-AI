@@ -68,6 +68,15 @@ jobs:
           jq -e --slurpfile first "$evidence/detector.json" \
             '.reused and ($first[0].reused | not) and .run_id == $first[0].run_id and .version == $first[0].version' \
             "$evidence/detector-reuse.json"
+      - name: Compare every served AI4I validation result with the saved artifacts
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          store="$RUNNER_TEMP/model-registry"
+          evidence="$RUNNER_TEMP/registry-evidence"
+          champion="$(jq -er '.champion as $champion | .versions[] | select(.version == $champion) | .run_id' "$evidence/status.json")"
+          python -m src.audit_serving --store "$store" --run-id "$champion" | tee "$evidence/serving-audit.json"
+          jq -e '.parity.observations == 1500 and .parity.failure_alerts == 52 and .parity.anomaly_flags == 22' "$evidence/serving-audit.json"
       - name: Upload model registry evaluation evidence
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -167,7 +167,9 @@ The launcher checks the image revision before starting Compose and reuses the se
 
 Create a portable backup with `python3 docker/recovery.py backup backups/machineguard-release.zip`. The recovery command checks the archive and restores the saved model and release history in a new Compose project. [Backup and disaster recovery](docs/RECOVERY.md)
 
-CI scans each candidate and release application image (Python 3.12 on Debian Trixie) for OS and Python dependency vulnerabilities with Trivy. Its audit artifacts include a CycloneDX Software Bill of Materials (SBOM), the vulnerability report, and an image-linked summary listing all critical findings. The release gate requires all reported critical vulnerabilities with available fixes to be resolved. [Image security audit and SBOM](docs/SECURITY_AUDIT.md)
+CI scans each candidate and release application image (Python 3.12 on Debian Trixie) for OS and Python dependency vulnerabilities with Trivy. Its audit artifacts include a CycloneDX Software Bill of Materials (SBOM), the vulnerability report, and an image-linked summary listing all critical findings and each unique High vulnerability. The release gate requires all reported critical vulnerabilities with available fixes to be resolved. [Image security audit and SBOM](docs/SECURITY_AUDIT.md)
+
+The final system audit reviews the High vulnerabilities, container restrictions, and API input handling. It also compares all 1,500 served validation results with the saved artifacts and reports API latency, throughput, and memory. [System audit and performance](reports/SYSTEM_AUDIT.md)
 
 Release CI uses GitHub OIDC to create signed build provenance and SBOM attestations for the audited GHCR image digest. A fresh runner verifies both attestations against the expected workflow and source commit, compares the signed inventory with the original audit, and rejects mismatched identities and digests. [Artifact verification and Codespaces instructions](docs/ARTIFACT_PROVENANCE.md)
 
@@ -196,7 +198,7 @@ MachineGuard-AI/
 ├── .dvc/                        # DVC workspace and cache configuration
 ├── .github/workflows/tests.yml    # Tests, image audit, publication, and attestations
 ├── .github/workflows/retraining.yml # Retraining, feedback, shadow evaluation, and approval checks
-├── .streamlit/config.toml         # Dashboard theme
+├── .streamlit/config.toml         # Dashboard theme and server address
 ├── Dockerfile                    # Image shared by model preparation, API, and dashboard
 ├── compose.yaml                  # Benchmark, staging, and optional canary services
 ├── data/
@@ -270,6 +272,7 @@ MachineGuard-AI/
 │   ├── LOGISTIC_REGRESSION_BASELINE.md
 │   ├── LOGISTIC_REGRESSION_THRESHOLDS.md
 │   ├── LOGISTIC_REGRESSION_CLASS_WEIGHTS.md
+│   ├── SYSTEM_AUDIT.md            # Security review, serving parity, and performance
 │   ├── TREE_MODEL_COMPARISON.md
 │   ├── XGBOOST_COMPARISON.md
 │   ├── XGBOOST_EXPLAINABILITY.md
@@ -318,6 +321,7 @@ MachineGuard-AI/
 │   │   ├── feedback.py            # Prediction history, labels, and quality aggregation
 │   │   └── canary_feedback.py     # Persistent canary rollout and outcome journal
 │   ├── analyze_thresholds.py      # CLI for threshold analysis
+│   ├── audit_serving.py           # CLI for serving parity and API performance
 │   ├── approve_feedback.py       # CLI for approval, staging verification, and rollback
 │   ├── compare_boosting.py        # CLI for the boosting comparison
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
@@ -334,6 +338,7 @@ MachineGuard-AI/
 │   ├── prepare_detector.py        # CLI for the served anomaly detector artifact
 │   ├── retrain_candidate.py       # CLI for verified candidate retraining and evaluation
 │   ├── model_registry.py         # CLI for the MLflow registry and promotion gate
+│   ├── source_revision.py         # Source commit and working tree state without git
 │   ├── staging_deployment.py     # Verify, pin, and probe approved staging candidates
 │   ├── track_experiment.py        # CLI for local MLflow tracking and model export
 │   ├── train_baseline.py          # CLI for training the baseline

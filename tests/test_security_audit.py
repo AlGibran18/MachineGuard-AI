@@ -22,7 +22,7 @@ def report_with(*vulnerabilities):
 
 
 def test_audit_policy_reports_all_findings_and_blocks_fixable_critical():
-    high = {"Severity": "HIGH", "FixedVersion": "1.1"}
+    high = {"Severity": "HIGH", "VulnerabilityID": "TEST-3", "PkgName": "library", "FixedVersion": "1.1"}
     unfixed = {
         "Severity": "CRITICAL", "VulnerabilityID": "TEST-2", "PkgName": "unfixed",
         "InstalledVersion": "2.0", "Status": "affected",
@@ -44,6 +44,23 @@ def test_audit_policy_reports_all_findings_and_blocks_fixable_critical():
     }, *report["fixable_critical"]]
     assert report["passed"] is False
     assert AUDIT["summarize"](report_with(high, unfixed), IMAGE_ID)["passed"] is True
+
+
+def test_audit_groups_high_findings_by_vulnerability():
+    rows = [
+        {"Severity": "HIGH", "VulnerabilityID": "TEST-5", "PkgName": "second", "Status": "affected"},
+        {"Severity": "HIGH", "VulnerabilityID": "TEST-5", "PkgName": "first", "Status": "affected"},
+        {"Severity": "HIGH", "VulnerabilityID": "TEST-4", "PkgName": "fixed", "FixedVersion": "2.0", "Status": "fixed"},
+    ]
+    report = AUDIT["summarize"](report_with(*rows), IMAGE_ID)
+    assert report["findings_by_severity"]["HIGH"] == 3
+    assert report["unique_high_vulnerabilities"] == 2
+    assert report["fixable_high"] == ["TEST-4"]
+    assert report["high_findings"] == [
+        {"id": "TEST-4", "type": "python-pkg", "packages": ["fixed"], "fixed_versions": ["2.0"], "status": "fixed"},
+        {"id": "TEST-5", "type": "python-pkg", "packages": ["first", "second"], "fixed_versions": [], "status": "affected"},
+    ]
+    assert report["passed"] is True
 
 
 def test_audit_requires_matching_image_and_both_package_ecosystems():
