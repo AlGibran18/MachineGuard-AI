@@ -14,14 +14,17 @@ from smoke import SAMPLE_READING
 REQUESTS = "machineguard_http_requests_total"
 DURATION = "machineguard_http_request_duration_seconds"
 ALERTS = "machineguard_prediction_alerts_total"
+SCORING_ROUTES = ("/predict", "/analyze")
 
 
 def prediction_samples(exposition: str) -> dict[tuple[str, str], float]:
+    """Total each metric over both routes that score and record an observation."""
     samples = {}
     for family in text_string_to_metric_families(exposition):
         for sample in family.samples:
-            if sample.name == ALERTS or sample.labels.get("route") == "/predict":
-                samples[(sample.name, sample.labels.get("status", ""))] = sample.value
+            if sample.name == ALERTS or sample.labels.get("route") in SCORING_ROUTES:
+                key = (sample.name, sample.labels.get("status", ""))
+                samples[key] = samples.get(key, 0) + sample.value
     return samples
 
 
@@ -37,8 +40,8 @@ def wait_for_scrape(prometheus: httpx.Client, expected: dict[tuple[str, str], fl
     for name, status in targets:
         labels = 'job="machineguard-api"'
         if status:
-            labels += f',route="/predict",status="{status}"'
-        selectors[(name, status)] = f"{name}{{{labels}}}"
+            labels += f',route=~"{'|'.join(SCORING_ROUTES)}",status="{status}"'
+        selectors[(name, status)] = f"sum({name}{{{labels}}})"
 
     observed = {}
     deadline = monotonic() + 30
@@ -104,7 +107,7 @@ def main() -> None:
             wait_for_scrape(prometheus, {latency_count: before[latency_count]})
 
         alarm = api.post("/predict", json=SAMPLE_READING).raise_for_status().json()
-        normal = api.post("/predict", json={**SAMPLE_READING, "machine_type": "L"}).raise_for_status().json()
+        normal = api.post("/analyze", json={**SAMPLE_READING, "machine_type": "L"}).raise_for_status().json()["prediction"]
         rejected = api.post("/predict", json={**SAMPLE_READING, "air_temperature_k": 0})
         after = prediction_samples(api.get("/metrics").raise_for_status().text)
 

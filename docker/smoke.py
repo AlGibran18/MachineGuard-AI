@@ -18,7 +18,8 @@ SAMPLE_READING = {
 def main() -> None:
     with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10.0) as client:
         health = client.get("/health").raise_for_status().json()
-        response = client.post("/predict", json=SAMPLE_READING).raise_for_status().json()
+        analysis = client.post("/analyze", json=SAMPLE_READING).raise_for_status().json()
+    response, explanation, anomaly = analysis["prediction"], analysis["explanation"], analysis["anomaly"]
     assert health["status"] == "ready" and health["model_run_id"] == response["model_run_id"]
     assert health.get("model_version") == response.get("model_version")
     assert re.fullmatch(r"[a-f0-9]{32}", response["prediction_id"])
@@ -31,14 +32,24 @@ def main() -> None:
     assert not dashboard.exception and dashboard.success[0].value == "Prediction API ready"
     dashboard.form_submit_button[0].click().run()
     assert not dashboard.exception
-    assert [item.value for item in dashboard.metric] == [
-        f"{response['failure_probability']:.4%}", f"{response['decision_threshold']:.4%}",
+    assert [(item.label, item.value) for item in dashboard.metric] == [
+        ("Failure score", f"{response['failure_probability']:.4%}"),
+        ("Alert threshold", f"{response['decision_threshold']:.4%}"),
+        ("Anomaly score", f"{anomaly['anomaly_score']:.4f}"),
+        ("Anomaly threshold", f"{anomaly['anomaly_threshold']:.4f}"),
     ]
-    assert dashboard.code[0].value == response["model_run_id"]
+    assert dashboard.dataframe[0].value["Contribution (log-odds)"].tolist() == [
+        item["contribution"] for item in explanation["contributions"]
+    ]
+    assert len(dashboard.get("vega_lite_chart")) == 1
+    assert [item.value for item in dashboard.code] == [response["model_run_id"], anomaly["detector_run_id"]]
     if response.get("model_version") is not None:
         assert f"Registry model version {response['model_version']}" in [caption.value for caption in dashboard.caption]
     expected = "Failure alert" if response["alert"] else "No failure alert"
     messages = dashboard.warning if response["alert"] else dashboard.success
+    assert expected in [message.value for message in messages]
+    expected = "Unusual readings" if anomaly["is_anomaly"] else "Within the reference range"
+    messages = dashboard.warning if anomaly["is_anomaly"] else dashboard.success
     assert expected in [message.value for message in messages]
     print(json.dumps({key: value for key, value in response.items() if key not in ("prediction_id", "predicted_at")}, sort_keys=True))
 
