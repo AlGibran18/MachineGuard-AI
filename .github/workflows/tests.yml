@@ -57,6 +57,17 @@ jobs:
           python -m src.model_registry --store "$store" rollback | tee "$evidence/rollback.json"
           python -m src.model_registry --store "$store" status | tee "$evidence/status.json"
           jq -e --arg champion "$baseline" '.champion == $champion and (.versions | length) == 3' "$evidence/status.json"
+      - name: Reproduce and reuse the AI4I anomaly detector
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          store="$RUNNER_TEMP/model-registry"
+          evidence="$RUNNER_TEMP/registry-evidence"
+          python -m src.prepare_detector --store "$store" | tee "$evidence/detector.json"
+          python -m src.prepare_detector --store "$store" | tee "$evidence/detector-reuse.json"
+          jq -e --slurpfile first "$evidence/detector.json" \
+            '.reused and ($first[0].reused | not) and .run_id == $first[0].run_id and .version == $first[0].version' \
+            "$evidence/detector-reuse.json"
       - name: Upload model registry evaluation evidence
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

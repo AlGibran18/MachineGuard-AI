@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import sys
 from collections import Counter
 from time import monotonic, sleep
@@ -33,6 +34,20 @@ def scrape(expected: dict[str, float]) -> None:
     raise AssertionError(f"Prometheus canary metrics did not match: {values}")
 
 
+def analyze(client: httpx.Client, request_id: str, served: str) -> dict:
+    """Check that the explanation reproduces the score of the model that served this request."""
+    result = client.post("/analyze", json=PROBE, headers={"X-Request-ID": request_id}).raise_for_status().json()
+    prediction, explanation = result["prediction"], result["explanation"]
+    identity = client.get("/health").raise_for_status().json()[served]
+    assert prediction["served_route"] == served and prediction["canary_event_id"]
+    assert all(prediction[key] == identity[key] for key in ("model_run_id", "model_version"))
+    total = explanation["base_margin"] + sum(item["contribution"] for item in explanation["contributions"])
+    assert math.isclose(total, explanation["raw_margin"], abs_tol=2e-5)
+    assert math.isclose(1 / (1 + math.exp(-explanation["raw_margin"])), prediction["failure_probability"], abs_tol=1e-6)
+    assert result["anomaly"]["detector_model"] == "machineguard-ai4i-anomaly"
+    return result
+
+
 def main(mode: str) -> None:
     with httpx.Client(base_url=BASE, timeout=20, trust_env=False) as client:
         if mode == "traffic":
@@ -61,6 +76,15 @@ def main(mode: str) -> None:
             scrape(expected)
             print(json.dumps({"assignments": dict(counts), "alerts": dict(alerts), "prometheus_canary": "passed"}))
             return
+        if mode == "analysis":
+            results = {}
+            for route in ("champion", "challenger"):
+                request_id = next(f"canary-analysis-{i}" for i in range(1000) if assignment(f"canary-analysis-{i}") == route)
+                results[route] = analyze(client, request_id, route)
+            assert results["champion"]["explanation"] != results["challenger"]["explanation"]
+            assert results["champion"]["anomaly"] == results["challenger"]["anomaly"]
+            print(json.dumps({"canary_mode": mode, "routes": sorted(results)}))
+            return
         request_id = next(f"canary-check-{i}" for i in range(1000) if assignment(f"canary-check-{i}") == "challenger")
         result = client.post("/predict", json=PROBE, headers={"X-Request-ID": request_id}).raise_for_status().json()
         if mode == "champion-only":
@@ -80,10 +104,12 @@ def main(mode: str) -> None:
                 prediction = client.post("/predict", json=PROBE, headers={"X-Request-ID": f"final-{index}"}).raise_for_status().json()
                 assert prediction["assigned_route"] == prediction["served_route"] == "challenger"
                 assert prediction["promotion_id"] == health["promotion_id"]
+            assert analyze(client, "final-analysis", "challenger")["prediction"]["promotion_id"] == health["promotion_id"]
             scrape({'machineguard_canary_challenger_weight_percent{job="machineguard-canary"}': 100})
         elif mode == "fallback":
             assert result["served_route"] == "champion" and result["fallback_reason"]
             assert not client.get("/health").raise_for_status().json()["challenger_enabled"]
+            assert analyze(client, request_id, "champion")["prediction"]["fallback_reason"] == result["fallback_reason"]
             scrape({'machineguard_canary_challenger_enabled{job="machineguard-canary"}': 0})
         elif mode == "rearmed":
             assert result["served_route"] == "challenger"

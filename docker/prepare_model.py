@@ -3,10 +3,14 @@
 import argparse
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from zipfile import BadZipFile
 
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
@@ -15,6 +19,7 @@ from src.data.ai4i import DEFAULT_DATA_PATH
 from src.data.restore_ai4i import restore_ai4i
 from src.models.artifacts import load_serving_artifact
 from src.models.deployment import ModelSelection, resolve_champion, verify_registry_binding
+from src.prepare_detector import create_detector, existing_detector
 from src.track_experiment import tracking_uri
 
 
@@ -52,12 +57,30 @@ def reusable_run(checkout_revision: str, selection: Path, store: Path) -> str | 
     return verified_run(checkout_revision, selected.run_id, store, selected)
 
 
-def prepare_run() -> str:
+@contextmanager
+def benchmark_dataset() -> Iterator[Path]:
     with TemporaryDirectory() as temporary:
         dataset = WORKSPACE / DEFAULT_DATA_PATH
         if not dataset.is_file():
             dataset = Path(temporary) / DEFAULT_DATA_PATH.name
             restore_ai4i(dataset)
+        yield dataset
+
+
+def ensure_detector() -> None:
+    """Prepare the anomaly detector without letting a failure block the classifier deployment."""
+    try:
+        reference = existing_detector(STORE)
+        if reference is None:
+            with benchmark_dataset() as dataset:
+                reference = create_detector(dataset, STORE, WORKSPACE)
+        print(f"Anomaly detector version {reference.version} is ready", file=sys.stderr)
+    except (OSError, ValueError, BadZipFile, sqlite3.Error, subprocess.CalledProcessError, MlflowException) as error:
+        print(f"Anomaly detection stays unavailable until a detector is prepared. {error}", file=sys.stderr)
+
+
+def prepare_run() -> str:
+    with benchmark_dataset() as dataset:
         result = subprocess.run(
             [sys.executable, "-m", "src.track_experiment", "--data", str(dataset),
              "--store", str(STORE), "--repository", str(WORKSPACE)],
@@ -120,6 +143,8 @@ def main() -> None:
                     raise ValueError(f"Run {selection.run_id} could not be verified for revision {checkout_revision}.")
                 if args.activate_registered:
                     select_run(selection)
+                else:
+                    ensure_detector()
                 print(selection.to_text())
             except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
                 sys.exit(str(error))
@@ -138,6 +163,8 @@ def main() -> None:
                 if args.reuse or args.stage:
                     print(f"Prepared verified run {run_id}", file=sys.stderr)
 
+        if not args.activate_run:
+            ensure_detector()
         if not (args.stage or args.stage_run):
             select_run(ModelSelection(run_id))
 

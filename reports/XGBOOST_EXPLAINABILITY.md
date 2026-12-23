@@ -37,3 +37,5 @@ Each example is the validation observation closest to the frozen threshold in it
 | Missed failure | 4600 | 0.188755 | Air temperature and rotational speed increased the score. Torque and tool wear pushed it down, and the probability stayed below threshold. |
 
 ![Signed SHAP contributions for a detected failure, an alert without a recorded failure, and a missed failure](shap_examples.png)
+
+The API returns the same exact TreeSHAP calculation for individual requests. [Explanation response](../docs/INFERENCE_API.md#read-the-explanation)

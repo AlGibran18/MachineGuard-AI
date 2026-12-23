@@ -13,6 +13,9 @@ from src.features.preprocessing import DEFAULT_RANDOM_STATE, DataPartition, buil
 N_ESTIMATORS = 200
 REFERENCE_QUANTILE = 0.99
 QUANTILE_METHOD = "higher"
+# Threshold and validation flags recorded in reports/ISOLATION_FOREST_VALIDATION.md.
+BENCHMARK_THRESHOLD = 0.6250994933966336
+BENCHMARK_VALIDATION_FLAGS = 22
 
 
 @dataclass(frozen=True)

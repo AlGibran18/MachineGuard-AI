@@ -24,8 +24,9 @@ class ApiMetrics:
             registry=self.registry,
         )
         # Expose the usual prediction statuses before the first request so scrapes have a counter baseline.
-        for status in ("200", "422", "500"):
-            self.requests.labels("/predict", status)
+        for route in ("/predict", "/analyze"):
+            for status in ("200", "422", "500"):
+                self.requests.labels(route, status)
 
     def observe(self, route: str, status: int, seconds: float) -> None:
         self.requests.labels(route, str(status)).inc()

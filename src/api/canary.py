@@ -19,7 +19,11 @@ from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.api.schemas import FeedbackRequest, HealthResponse, PredictionRequest, PredictionResponse
+from src.api.schemas import (
+    DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, AnalysisResponse, AnomalyResponse, Explanation, FeedbackRequest,
+    HealthResponse, PredictionRequest, PredictionResponse,
+)
+from src.models.margins import matches_score, reconstructs_margin
 from src.monitoring.canary_feedback import CanaryFeedbackStore
 from src.monitoring.feedback import FeedbackConflict, PredictionNotFound
 
@@ -29,6 +33,7 @@ FALLBACK_REASONS = ("champion_unverified", "challenger_unavailable", "challenger
 REQUEST_ID = r"[A-Za-z0-9._:-]{1,128}"
 RUN_ID = r"^[a-f0-9]{32}$"
 VERSION = r"^[1-9][0-9]*$"
+RequestIdHeader = Annotated[str | None, Header(alias="X-Request-ID", pattern=REQUEST_ID)]
 
 
 class ChampionIdentity(BaseModel):
@@ -78,6 +83,10 @@ class CanaryPrediction(PredictionResponse):
     canary_event_id: str | None = None
 
 
+class CanaryAnalysis(AnalysisResponse):
+    prediction: CanaryPrediction
+
+
 def assigned_route(request_id: str, percentage: int) -> str:
     bucket = int.from_bytes(hashlib.sha256(request_id.encode()).digest()[:8], "big") % 100
     return "challenger" if bucket < percentage else "champion"
@@ -107,7 +116,7 @@ class CanaryMetrics:
             self.assignments.labels(route)
             self.predictions.labels(route)
             self.alerts.labels(route)
-            for operation in ("health", "predict"):
+            for operation in ("health", "predict", "analyze", "detect-anomaly"):
                 for outcome in ("success", "error"):
                     self.calls.labels(route, operation, outcome)
                     self.latency.labels(route, operation, outcome)
@@ -134,19 +143,25 @@ class CanaryRouter:
         self.lock = Lock()
 
     def call(self, backend: str, operation: str, payload: PredictionRequest | None = None, *, pinned: bool = False) -> dict:
+        return self.exchange(backend, operation, payload, pinned=pinned)[0]
+
+    def exchange(self, backend: str, operation: str, payload: PredictionRequest | None = None,
+                 *, pinned: bool = False) -> tuple[dict, dict]:
+        """Return the verified health or prediction result with the full backend response."""
         start, outcome = perf_counter(), "error"
         try:
             url = f"{self.urls[backend]}/{operation}"
             response = self.client.get(url) if payload is None else self.client.post(url, json=payload.model_dump())
             response.raise_for_status()
-            body = response.json()
+            document = response.json()
+            body = document.get("prediction") if operation == "analyze" and isinstance(document, dict) else document
             if not isinstance(body, dict):
                 raise BackendUnavailable("Backend response is not an object.")
             schema = HealthResponse if operation == "health" else PredictionResponse
             parsed = schema.model_validate(body, strict=True)
             if not re.fullmatch(RUN_ID, parsed.model_run_id):
                 raise BackendUnavailable("Backend model run identity is invalid.")
-            if operation == "predict" and (not 0 <= parsed.decision_threshold <= 1
+            if operation != "health" and (not 0 <= parsed.decision_threshold <= 1
                     or parsed.alert != (parsed.failure_probability >= parsed.decision_threshold)):
                 raise BackendUnavailable("Backend prediction decision is inconsistent.")
             if pinned:
@@ -163,7 +178,7 @@ class CanaryRouter:
                 result.update(self.config.challenger.model_dump(exclude={"decision_threshold"}))
                 if isinstance(self.config, FinalCanaryConfig):
                     result["promotion_id"] = self.config.promotion_id
-            return result
+            return result, document
         except (httpx.HTTPError, ValueError, TypeError) as error:
             if isinstance(error, BackendUnavailable):
                 raise
@@ -210,10 +225,39 @@ class CanaryRouter:
                 result["promotion_id"] = self.config.promotion_id
             return result
 
-    def predict(self, payload: PredictionRequest, request_id: str) -> CanaryPrediction:
+    def explanation(self, document: dict, prediction: CanaryPrediction) -> Explanation | None:
+        """Accept only an explanation that reproduces the prediction in the same backend response."""
+        try:
+            explanation = Explanation.model_validate(document.get("explanation"), strict=True)
+        except ValueError:
+            return None
+        contributions = [item.contribution for item in explanation.contributions]
+        if (reconstructs_margin(explanation.base_margin, contributions, explanation.raw_margin)
+                and matches_score(explanation.raw_margin, prediction.failure_probability)):
+            return explanation
+        return None
+
+    def anomaly(self, payload: PredictionRequest) -> AnomalyResponse | None:
+        """Score the benchmark reference detector. A failure here never changes model routing."""
+        start, outcome = perf_counter(), "error"
+        try:
+            response = self.client.post(f"{self.urls['champion']}/detect-anomaly", json=payload.model_dump())
+            response.raise_for_status()
+            result = AnomalyResponse.model_validate(response.json(), strict=True)
+            outcome = "success"
+            return result
+        except (httpx.HTTPError, ValueError, TypeError):
+            return None
+        finally:
+            self.metrics.calls.labels("champion", "detect-anomaly", outcome).inc()
+            self.metrics.latency.labels("champion", "detect-anomaly", outcome).observe(perf_counter() - start)
+
+    def serve(self, payload: PredictionRequest, request_id: str, operation: str) -> tuple[CanaryPrediction, dict]:
+        """Route one request and return the prediction with the response of the backend that served it."""
         assigned = assigned_route(request_id, self.config.percentage)
         self.metrics.assignments.labels(assigned).inc()
         result = None
+        document = {}
         fallback = None
         if assigned == "challenger":
             with self.lock:
@@ -223,7 +267,7 @@ class CanaryRouter:
                         self.disable(reason)
                     else:
                         try:
-                            result = self.call("challenger", "predict", payload, pinned=True)
+                            result, document = self.exchange("challenger", operation, payload, pinned=True)
                         except IdentityMismatch:
                             self.disable("challenger_identity_mismatch")
                         except BackendUnavailable:
@@ -240,7 +284,7 @@ class CanaryRouter:
             self.metrics.fallbacks.labels(fallback).inc()
         if result is None:
             try:
-                result = self.call("champion", "predict", payload)
+                result, document = self.exchange("champion", operation, payload)
             except BackendUnavailable as error:
                 with self.lock:
                     self.disable("champion_unverified")
@@ -250,7 +294,8 @@ class CanaryRouter:
         self.metrics.predictions.labels(route).inc()
         if result["alert"]:
             self.metrics.alerts.labels(route).inc()
-        return CanaryPrediction(**result, request_id=request_id, assigned_route=assigned, served_route=route, fallback_reason=fallback)
+        return CanaryPrediction(**result, request_id=request_id, assigned_route=assigned, served_route=route,
+                                fallback_reason=fallback), document
 
 
 def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTransport | None = None) -> FastAPI:
@@ -299,9 +344,9 @@ def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTranspor
     def health(request: Request) -> dict:
         return {**request.app.state.router.health(), "rollout_id": request.app.state.rollout_id}
 
-    @app.post("/predict", response_model_exclude_none=True)
-    def predict(payload: PredictionRequest, request: Request,
-                request_id: Annotated[str | None, Header(alias="X-Request-ID", pattern=REQUEST_ID)] = None) -> CanaryPrediction:
+    def serve(payload: PredictionRequest, request: Request, request_id: str | None,
+              operation: str) -> tuple[CanaryPrediction, dict]:
+        """Route and journal one attempt. The journal stores the prediction without its explanation."""
         if request_id is not None and not re.fullmatch(REQUEST_ID, request_id):
             raise HTTPException(status_code=422, detail="Invalid request ID.")
         state = request.app.state
@@ -309,14 +354,29 @@ def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTranspor
         event_id = state.feedback.begin(state.rollout_id, request_id, assigned_route(request_id, state.router.config.percentage), payload)
         started = perf_counter()
         try:
-            prediction = state.router.predict(payload, request_id)
+            prediction, document = state.router.serve(payload, request_id, operation)
         except Exception as error:
             state.feedback.finish(event_id, (perf_counter() - started) * 1000,
                                   error="backend_unavailable" if isinstance(error, HTTPException) else "internal_error")
             raise
         result = prediction.model_copy(update={"rollout_id": state.rollout_id, "canary_event_id": event_id})
         state.feedback.finish(event_id, (perf_counter() - started) * 1000, prediction=result.model_dump(exclude_none=True))
-        return result
+        return result, document
+
+    @app.post("/predict", response_model_exclude_none=True)
+    def predict(payload: PredictionRequest, request: Request, request_id: RequestIdHeader = None) -> CanaryPrediction:
+        return serve(payload, request, request_id, "predict")[0]
+
+    @app.post("/analyze", response_model_exclude_none=True)
+    def analyze(payload: PredictionRequest, request: Request, request_id: RequestIdHeader = None) -> CanaryAnalysis:
+        prediction, document = serve(payload, request, request_id, "analyze")
+        router = request.app.state.router
+        explanation, anomaly = router.explanation(document, prediction), router.anomaly(payload)
+        return CanaryAnalysis(
+            prediction=prediction, explanation=explanation, anomaly=anomaly,
+            explanation_error=None if explanation else EXPLANATION_UNAVAILABLE,
+            anomaly_error=None if anomaly else DETECTOR_UNAVAILABLE,
+        )
 
     @app.get("/rollouts")
     def rollouts(request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 20,

@@ -1,15 +1,15 @@
-"""Compute and verify TreeSHAP contributions for a fitted XGBoost pipeline."""
+"""Compute and verify additive explanations for the supported classifier pipelines."""
 
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
-from xgboost import DMatrix
+from xgboost import DMatrix, XGBClassifier
 
-
-MARGIN_RTOL = 1e-6
-MARGIN_ATOL = 2e-5
+from src.features.schema import CATEGORICAL_FEATURE, FEATURE_COLUMNS
+from src.models.margins import MARGIN_ATOL, MARGIN_RTOL, matches_score, reconstructs_margin
 
 
 @dataclass(frozen=True)
@@ -42,6 +42,58 @@ def explain_margins(pipeline: Pipeline, inputs: pd.DataFrame) -> TreeShap:
         base_values=contributions[:, -1],
         margins=margins,
         max_margin_error=float(np.max(np.abs(reconstructed_margins - margins))),
+    )
+
+
+@dataclass(frozen=True)
+class LocalExplanation:
+    method: str
+    model_family: str
+    base_margin: float
+    raw_margin: float
+    contributions: dict[str, float]
+    encoded_contributions: dict[str, float]
+
+
+def explain_linear(pipeline: Pipeline, inputs: pd.DataFrame) -> tuple[pd.Series, float, float]:
+    """Split Logistic Regression log-odds into coefficient times transformed value."""
+    preprocessor, classifier = pipeline[:-1], pipeline[-1]
+    transformed = np.asarray(preprocessor.transform(inputs), dtype=np.float64)
+    contributions = pd.Series(transformed[0] * classifier.coef_[0], index=preprocessor.get_feature_names_out())
+    return contributions, float(classifier.intercept_[0]), float(pipeline.decision_function(inputs)[0])
+
+
+def explain_observation(pipeline: Pipeline, inputs: pd.DataFrame, probability: float) -> LocalExplanation:
+    """Explain one served score and check that the explanation reproduces it."""
+    if len(inputs) != 1:
+        raise ValueError("Provide exactly one observation to explain.")
+    classifier = pipeline[-1]
+    if isinstance(classifier, XGBClassifier):
+        method, family = "exact_tree_shap", "xgboost"
+        result = explain_margins(pipeline, inputs)
+        encoded = result.contributions.iloc[0].astype(np.float64)
+        base, margin = float(result.base_values[0]), float(result.margins[0])
+    elif isinstance(classifier, LogisticRegression):
+        method, family = "linear_log_odds", "logistic-regression"
+        encoded, base, margin = explain_linear(pipeline, inputs)
+    else:
+        raise ValueError("Explanations support XGBoost and Logistic Regression classifiers.")
+
+    if not reconstructs_margin(base, encoded, margin):
+        raise ValueError("The contributions do not reconstruct the model margin.")
+    if not matches_score(margin, probability):
+        raise ValueError("The explained margin does not match the served failure score.")
+
+    # One-hot columns are named Type_<level>. Their sum is the contribution of the machine type.
+    prefix = f"{CATEGORICAL_FEATURE}_"
+    source = [CATEGORICAL_FEATURE if name.startswith(prefix) else name for name in encoded.index]
+    if set(source) != set(FEATURE_COLUMNS):
+        raise ValueError("The fitted feature layout does not map to the six model inputs.")
+    grouped = encoded.groupby(source).sum()
+    return LocalExplanation(
+        method, family, base, margin,
+        {name: float(grouped[name]) for name in FEATURE_COLUMNS},
+        {name: float(value) for name, value in encoded.items()},
     )
 
 
