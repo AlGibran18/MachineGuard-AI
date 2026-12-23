@@ -27,6 +27,8 @@ On Windows PowerShell, activate the environment with `.\.venv-mlflow\Scripts\Act
 
 The command verifies the original dataset and DVC pointer, fits the existing classifier on the original training partition, and scores validation and test at the frozen threshold. This replays the recorded benchmark. The test set remains reserved for fixed-protocol scoring under the [evaluation protocol](PREPROCESSING.md#evaluation-protocol).
 
+MLflow sends anonymous usage telemetry by default. The application image disables it. For local commands, set `MLFLOW_DISABLE_TELEMETRY=true` in the shell before you run them.
+
 ## Verify a saved model
 
 Use the run ID from `track_experiment`. Pass the same `--store` or `--data` paths to the verifier if you supplied them when recording the run.

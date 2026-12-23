@@ -5,6 +5,9 @@ from pathlib import Path
 
 import httpx
 import pytest
+
+pytest.importorskip("mlflow")
+
 from fastapi.testclient import TestClient
 
 from src.api.canary import CanaryConfig, FinalCanaryConfig, assigned_route, create_app

@@ -6,6 +6,9 @@ from urllib.request import url2pathname
 import numpy as np
 import pandas as pd
 import pytest
+
+pytest.importorskip("mlflow")
+
 from fastapi.testclient import TestClient
 from mlflow import MlflowClient
 from scipy.special import expit

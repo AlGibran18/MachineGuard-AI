@@ -45,6 +45,7 @@ The CI audit summary now lists each High CVE once with its packages and availabl
 | Container user | The application image runs as UID 10001. |
 | Container privileges | **Changed.** Application services now drop all Linux capabilities, block privilege gain, and use a read-only root filesystem with a temporary `/tmp`. Source mounts are read-only. |
 | Public address lookup | **Fixed.** At startup, the dashboard asked an external service for the public IP address of the host and wrote it to the log. A fixed browser address stops this. |
+| MLflow telemetry | **Fixed in 1.0.0.** MLflow tried to send usage telemetry to an external service. The image disables it. |
 | Request validation | 26 malformed prediction requests, including non-finite numbers, wrong types, unknown fields, oversized integers, deep nesting, and a 1 MiB string, returned HTTP 400 or 422. Responses contained no traceback or file path, and the API stayed healthy. |
 | History and feedback routes | Out-of-range pages, an SQL fragment as a prediction ID, unknown paths, and unsupported methods returned HTTP 404, 405, or 422. |
 | Log content | The API logs request paths and statuses. It does not log machine readings or prediction values. |

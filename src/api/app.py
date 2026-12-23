@@ -15,6 +15,7 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from src import __version__
 from src.anomaly.artifacts import load_reference_detector
 from src.api.analysis import detect, explain, logger
 from src.api.metrics import ApiMetrics
@@ -81,7 +82,7 @@ def create_app() -> FastAPI:
             del app.state.detector
             del app.state.feedback
 
-    app = FastAPI(title="MachineGuard AI", lifespan=lifespan)
+    app = FastAPI(title="MachineGuard AI", version=__version__, lifespan=lifespan)
     metrics = ApiMetrics()
 
     @app.middleware("http")

@@ -1,5 +1,7 @@
 # MachineGuard AI — Project Charter
 
+This charter records the original scope and goals. Version 1.0 delivers the objectives below. See the [architecture](ARCHITECTURE.md) and the [changelog](../CHANGELOG.md) for the implemented system.
+
 ## 1. Project summary
 
 MachineGuard AI is an end-to-end predictive maintenance prototype. It will use machine operating-condition data to estimate failure risk, identify unusual operating patterns, and explain model outputs. The project will also demonstrate reproducible machine-learning practices and a deployable application interface.

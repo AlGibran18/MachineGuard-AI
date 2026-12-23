@@ -1,17 +1,27 @@
 # MachineGuard AI
-### AI-Powered Predictive Maintenance & MLOps Platform
 
-**A predictive-maintenance benchmark and a reproducible path from model experiments to serving.**
+**AI-powered predictive maintenance and MLOps platform**
 
-MachineGuard AI estimates whether an operating-condition observation is associated with a recorded machine failure. Version 1 uses the synthetic **AI4I 2020 Predictive Maintenance Dataset**. The benchmark supports comparison on this dataset. Field reliability and Remaining Useful Life prediction require separate data and evaluation.
+[![Tests](https://github.com/AlGibran18/MachineGuard-AI/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/AlGibran18/MachineGuard-AI/actions/workflows/tests.yml)
 
-[Run the benchmark](#getting-started) · [Inference API](#inference-api) · [Dashboard](#dashboard) · [Docker Compose](#docker-compose) · [Monitoring](#monitoring) · [Operational alerts](docs/MONITORING.md#operational-alerts) · [Repository structure](#repository-structure) · [Architecture](docs/ARCHITECTURE.md) · [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+MachineGuard AI estimates whether a machine operating condition is associated with a recorded failure, checks how unusual the readings are, and explains each score. It also covers the path from a verified dataset to monitored and reversible model releases.
 
-## Current milestone
+![MachineGuard dashboard with failure risk, anomaly check, and feature contributions](docs/images/dashboard.png)
 
-The benchmark pipeline validates the original CSV and records its SHA-256, creates a deterministic 70/15/15 stratified split, and fits preprocessing inside each training fold. The experiment commands compare Logistic Regression, Decision Tree, Random Forest, and XGBoost. Pull requests run the Python tests in GitHub Actions.
+The project uses the synthetic **AI4I 2020 Predictive Maintenance Dataset**. Its results describe this benchmark and do not establish performance on real equipment.
 
-XGBoost was selected for final scoring. The table shows results on the validation split with a budget of at most 20 false alarms.
+[Results](#results) · [Quick start](#quick-start) · [Demo guide](docs/DEMO.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/INFERENCE_API.md) · [Operations](docs/OPERATIONS.md) · [Model card](reports/XGBOOST_MODEL_CARD.md) · [Limitations](#limitations) · [Changelog](CHANGELOG.md)
+
+## Highlights
+
+- **Three answers from one request.** Failure risk, an independent anomaly check, and an explanation that must reproduce the served score.
+- **Verified artifacts.** Preprocessing and model are saved together. Every load checks file digests, and the release tests compare all 1,500 validation results with the saved model.
+- **Controlled releases.** Candidates pass a quality gate, shadow evaluation, human approval, staging, and canary traffic before final promotion. Each step can be rolled back.
+- **Traceable images.** CI scans each image, records its components, and signs the published digest.
+
+## Results
+
+XGBoost was selected on the validation split with a budget of at most 20 false alarms.
 
 | Model | Mean training CV AP | Validation AP | Detected failures (of 51) | False alarms |
 | --- | ---: | ---: | ---: | ---: |
@@ -20,19 +30,34 @@ XGBoost was selected for final scoring. The table shows results on the validatio
 | Random Forest | 0.7182 | 0.6796 | 35 | 19 |
 | XGBoost | **0.7450** | **0.7602** | **38** | **14** |
 
-See the [tree comparison](reports/TREE_MODEL_COMPARISON.md) and [XGBoost comparison](reports/XGBOOST_COMPARISON.md) for configurations, evaluation caveats, and reproduction commands.
+| Final check | Result |
+| --- | --- |
+| Test split at the frozen threshold | 0.7510 Average Precision, 37 of 51 failures detected, 14 false alarms |
+| Anomaly detector on validation | 22 of 1,500 observations flagged, 2 of them recorded failures |
+| Served results compared with saved artifacts | 1,500 of 1,500 match |
+| Simulated +10 Nm torque drift | Validation alerts rise from 52 to 182 |
+| `/predict` latency on 4 shared CPUs | p50 8.1 ms, p95 10.4 ms |
+| `/analyze` latency on 4 shared CPUs | p50 29.5 ms, p95 42.0 ms |
 
-**Final test result.** With the threshold fixed on validation, XGBoost achieved **0.7510 Average Precision** and detected **37 of 51 recorded failures**, with **14 false alarms**. The [model card](reports/XGBOOST_MODEL_CARD.md) reports the full test results and their limits under the [evaluation protocol](docs/PREPROCESSING.md#evaluation-protocol).
+Details: [tree comparison](reports/TREE_MODEL_COMPARISON.md) · [XGBoost comparison](reports/XGBOOST_COMPARISON.md) · [model card](reports/XGBOOST_MODEL_CARD.md) · [anomaly detection](reports/ISOLATION_FOREST_VALIDATION.md) · [explanations](reports/XGBOOST_EXPLAINABILITY.md) · [drift](reports/DRIFT_MONITORING.md) · [system audit](reports/SYSTEM_AUDIT.md)
 
-**Anomaly detection.** Isolation Forest flagged **22 of 1,500 validation observations** using a threshold based on training rows without recorded failures. Two of the 22 had recorded failures, and XGBoost also flagged both. The [Isolation Forest report](reports/ISOLATION_FOREST_VALIDATION.md) describes the threshold, alert overlap, and interpretation.
+## Quick start
 
-**Model explanations.** TreeSHAP explains the verified XGBoost artifact on all **1,500 validation observations**. Torque, tool wear, and rotational speed had the largest mean absolute contributions. The [explainability report](reports/XGBOOST_EXPLAINABILITY.md) shows the feature ranking, three individual predictions, and the reconstruction checks.
+Use Docker Engine with Compose v2. Run the commands from the repository root.
 
-**Anomaly and explanation API.** FastAPI serves the persisted detector and explains each score with the model that produced it. `POST /analyze` returns the prediction, its explanation, and the separate anomaly result in one response. [Request examples and response fields](docs/INFERENCE_API.md#analyze-an-observation)
+```bash
+docker compose build api
+docker compose run --rm prepare-model
+docker compose up --wait
+```
+
+Open the dashboard at <http://127.0.0.1:8501> and select **Analyze readings**. The preparation step downloads and verifies the dataset, trains the fixed benchmark, and stores the verified model in a named volume.
+
+To include Prometheus, Alertmanager, and Grafana, start the stack with `docker compose --profile monitoring up --wait`. The [demo guide](docs/DEMO.md) also covers setup without Docker and four observations with different outcomes. For ports, stopping, and troubleshooting, see the [Compose guide](docs/DOCKER_COMPOSE.md).
 
 ## Getting started
 
-Use Python 3.12 and restore the original CSV with `python -m src.data.restore_ai4i`. The command checks the benchmark SHA-256 and writes the CSV to `data/raw/ai4i2020.csv`. The dev container installs the locked benchmark dependencies. In a local Python 3.12 environment, run these commands from the repository root.
+Use Python 3.12 to reproduce the benchmark. The dev container installs the locked benchmark dependencies.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -40,6 +65,8 @@ python -m src.data.restore_ai4i
 python -m pytest -q
 python -m src.compare_boosting
 ```
+
+The restore command checks the benchmark SHA-256 and writes `data/raw/ai4i2020.csv`. Tests for optional components are skipped until you install `requirements-mlflow.txt` and `requirements-dashboard.txt`.
 
 | Task | Command or notebook | Result |
 | --- | --- | --- |
@@ -62,130 +89,68 @@ python -m src.compare_boosting
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
-## Dataset versioning
-
-The original CSV is tracked by [a DVC pointer](data/raw/ai4i2020.csv.dvc). A fresh checkout can recover the verified bytes from UCI and seed its local DVC cache. The [dataset guide](data/README.md#dvc-versioning) shows how to install the optional DVC tooling and restore the dataset from a populated cache.
-
-## Experiment tracking
-
-The optional MLflow environment records the fixed XGBoost run in local SQLite. It keeps the fitted preprocessing and classifier together in a Skops artifact, alongside the DVC version, Git revision, model card, and frozen alert threshold. A separate Python process reloads the artifact and verifies scores and alert decisions on all 1,500 validation rows. Follow the [tracking guide](docs/EXPERIMENT_TRACKING.md) to install the locked dependencies and verify a saved run.
-
-## Model registry and promotion
-
-Register verified MLflow model versions and initialize the fixed XGBoost model as `champion`. Evaluate candidates on the original validation split using Average Precision, detected failures, and the 20-false-alarm budget. Promotion records the evaluation and previous champion, and rollback re-verifies that version. CI exercises a rejected Logistic Regression candidate and an eligible XGBoost candidate. [Model Registry and Codespaces workflow](docs/MODEL_REGISTRY.md)
-
-Deploy a registry champion from the Compose model volume with `bash docker/run_demo.sh "$MACHINEGUARD_IMAGE" --champion --monitoring`. The launcher pins the model version, run ID, and eligible gate evidence, checks readiness, and records the healthy selection for rollback. The API and dashboard expose the deployed version. [Registry-driven deployment and Codespaces guide](docs/REGISTRY_DEPLOYMENT.md)
-
-## Inference API
-
-FastAPI loads a finished, verified MLflow model at startup and keeps the fitted pipeline in memory. `GET /health` reports readiness and the run ID. `POST /predict` validates six AI4I features and returns the failure probability, alert decision, threshold, and model run ID. Set `MACHINEGUARD_MODEL_RUN_ID` before starting Uvicorn. [Local setup and request examples](docs/INFERENCE_API.md)
+## API
 
 | Endpoint | Result |
 | --- | --- |
+| `GET /health` | Readiness and model identity |
 | `POST /predict` | Failure score, alert, threshold, and model identity |
 | `POST /explain` | The same score with verified contributions from the serving model |
 | `POST /detect-anomaly` | Isolation Forest score, threshold, flag, and detector identity |
 | `POST /analyze` | Prediction, explanation, and anomaly result in one response |
+| `GET /predictions` | Paginated prediction history |
+| `POST /predictions/{prediction_id}/feedback` | Recorded outcome for one prediction |
+| `GET /feedback/quality` | Model quality from labeled predictions |
 
-XGBoost explanations use exact TreeSHAP, and Logistic Regression explanations use coefficient contributions to the log-odds. The API withholds an explanation that does not reproduce the served score. Through the canary gateway, `/analyze` explains the backend that served the request, including after a fallback.
+XGBoost explanations use exact TreeSHAP, and Logistic Regression explanations use coefficient contributions to the log-odds. The API withholds an explanation that does not reproduce the served score. [Request examples](docs/INFERENCE_API.md) · [Dashboard guide](docs/DASHBOARD.md)
 
-## Dashboard
+## Model lifecycle
 
-![MachineGuard dashboard with failure risk, anomaly check, and feature contributions](docs/images/dashboard.png)
-
-The Streamlit dashboard sends one AI4I observation to `POST /analyze` and shows three results from the same response.
-
-- **Failure risk** shows the score, alert threshold, and decision.
-- **Anomaly check** compares the readings with training rows without recorded failures, separately from failure risk.
-- **Feature contributions** show which readings raised or lowered the score, with units and a table of the exact values.
-
-A second tab contains prediction history, outcome feedback, and quality from labeled feedback. Start FastAPI first, then open the dashboard from a second terminal. [Setup and troubleshooting](docs/DASHBOARD.md)
-
-## Prediction logging and feedback
-
-Successful predictions are stored with their unique ID, UTC timestamp, readings, score, alert threshold, and model identity in persistent SQLite. The dashboard provides paginated history and outcome feedback. Quality reports use labeled observations grouped by model and feedback source, with source-specific CSV exports and SHA-256 checksums for future candidate training. [Prediction history and feedback guide](docs/PREDICTION_FEEDBACK.md)
-
-## Automated retraining
-
-Run the benchmark candidate pipeline with `python -m src.retrain_candidate --initialize-champion --request-id ai4i-review`. The command verifies the original dataset, trains and verifies a validation-only candidate, registers the model, and evaluates it against the champion. Use `--promote` for an explicitly requested eligible promotion. Repeated request IDs reuse the recorded result. A separate feedback readiness check reviews export integrity, label coverage, duplicate predictors, and benchmark overlap. GitHub Actions exercises the isolated retraining lifecycle. [Automated retraining guide](docs/AUTOMATED_RETRAINING.md)
-
-## Feedback dataset versioning and training
-
-Create a SHA-256-addressed snapshot from a qualified feedback export with `python -m src.version_feedback --feedback feedback/observed.csv`. Train a candidate with `python -m src.train_feedback --snapshot-id SNAPSHOT_SHA256 --observed-review review-001`, or use `--allow-demo` for a qualified demo snapshot. The pipeline deduplicates identical readings, uses independent stratified training, validation, and test partitions, and checks both holdouts against an alert budget and performance criteria. MLflow records the snapshot, metrics, and reloaded model verification. Eligible candidates enter source-specific candidate registries. [Feedback training guide](docs/FEEDBACK_TRAINING.md)
-
-## Champion-challenger evaluation and shadow testing
-
-Create an independent feedback export with `python -m src.export_feedback --source observed --output feedback/shadow-observed.csv --exclude-snapshot-id TRAINING_SNAPSHOT_SHA256`, then version it with `python -m src.version_feedback`. Run `python -m src.evaluate_shadow --snapshot-id EVALUATION_SNAPSHOT_SHA256 --challenger-version 1 --observed-review independent-review-001` to compare the pinned AI4I champion with a verified feedback candidate. The offline replay scores identical observations using both saved thresholds, records ranking, alert agreement and inference latency, and evaluates a quality gate. Challenger failures are isolated from the primary result. MLflow records aggregate evidence in source-specific shadow experiments. The serving champion remains controlled by the existing deployment workflow. [Shadow evaluation guide](docs/SHADOW_EVALUATION.md)
-
-## Controlled model promotion and approval
-
-After an eligible shadow evaluation, record a reviewer decision with `python -m src.approve_feedback --source observed approve --request-id review-001 --shadow-run-id SHADOW_RUN_ID --reviewer Reviewer --reason "Independent evidence reviewed"`. The workflow reproduces the shadow evidence, checks current model identities, and records a checksummed decision in MLflow before selecting the source-specific approved staging alias. Use `status` and `stage` to verify the selection, and `reject`, `revoke`, or `rollback` to record controlled decisions. Demo approvals use `--source demo --allow-demo` in the separate demo registry. [Controlled promotion guide](docs/CONTROLLED_PROMOTION.md)
-
-## Approved model staging deployment
-
-Use `python3 docker/run_staging.py "$MACHINEGUARD_IMAGE" --source observed` to launch the approved feedback model through the isolated Compose staging API on port 8001. The launcher reverifies the approval and artifact, pins the exact model identity and checks API prediction parity before recording a healthy deployment. Staging rejects revoked, replaced or stale approvals and supports a verified rollback with `--rollback`. Use `--source demo --allow-demo` for synthetic testing. [Staging deployment guide](docs/STAGING_DEPLOYMENT.md)
-
-## Canary deployment and traffic splitting
-
-After a verified staging deployment, run `python3 docker/run_canary.py --source observed --percentage 10` to launch the isolated prediction gateway on port 8002. Use `--source demo --allow-demo` for a controlled demo project. Request IDs receive deterministic routing assignments, responses identify the serving model, and stale approvals, identity mismatches or Challenger failures latch routing back to the Champion. Prometheus records assignments, serving routes, alerts, latency, errors and fallbacks. [Canary deployment guide](docs/CANARY_DEPLOYMENT.md)
-
-## Canary outcome evaluation and rollout gate
-
-Each canary response includes a unique event ID and rollout ID. Submit independently collected outcomes through `/predictions/{canary_event_id}/feedback` and inspect the persistent rollout history. Run `python -m src.evaluate_canary --rollout-id ROLLOUT_ID --observed-review review-001` against the corresponding journal and MLflow store. The gate checks independent outcome coverage, original and current approval evidence, quality, latency and fallback, then records an advance, hold or rollback review in MLflow. [Canary outcome evaluation guide](docs/CANARY_OUTCOME_EVALUATION.md)
-
-## Progressive canary rollout
-
-Start at 10% Challenger traffic and explicitly advance to 25% and 50% using a current successful MLflow outcome review, an operator request ID, reviewer, and reason. The launcher verifies the active cohort and pinned identities, drains the old gateway, replays the frozen evidence and approval, and checks the new rollout before recording the applied change. Each traffic stage requires independent observations. Use `python3 docker/run_canary.py --history` to inspect the persistent action journal and `--rollback` with explicit request metadata to return to Champion-only traffic, including when staging approval is revoked. [Progressive rollout and rollback guide](docs/PROGRESSIVE_CANARY_ROLLOUT.md)
-
-## Final model promotion
-
-After the managed 50% canary stage passes its independent outcome review, explicitly request `python3 docker/run_canary.py --source observed --percentage 100 --review-run-id REVIEW_RUN_ID --request-id final-001 --reviewer reviewer-name --reason 'Reviewed all traffic stages'`. The final gate verifies the 10%, 25% and 50% cohorts, creates a source-scoped MLflow `production` alias and starts an internal, pinned production API. The gateway assigns all new traffic to the promoted model and reports its promotion ID. Operational failures latch back to the benchmark Champion; `--rollback-final` restores the previous verified production release or Champion-only serving. [Final model promotion and rollback guide](docs/FINAL_MODEL_PROMOTION.md)
-
-## Docker Compose
-
-Build the shared image, prepare a verified model, and start the two services from the repository root.
-
-```bash
-docker compose build api
-docker compose run --rm prepare-model
-docker compose up --wait
+```mermaid
+flowchart LR
+    Data["Versioned data"] --> Train["Training and<br/>quality gate"]
+    Train --> Review["Shadow evaluation<br/>and human approval"]
+    Review --> Canary["Staging and<br/>canary 10%, 25%, 50%"]
+    Canary --> Final["Final promotion<br/>or rollback"]
+    Final -->|"feedback"| Data
 ```
 
-Open the dashboard on port `8501`. The first setup writes the verified MLflow run to a named volume. Subsequent starts reuse that run. The CI smoke test recreates both containers and checks that the prediction and run ID match before and after recreation. [Compose setup and troubleshooting](docs/DOCKER_COMPOSE.md)
+| Stage | What it does | Guide |
+| --- | --- | --- |
+| Dataset versioning | Restore the exact CSV from a DVC pointer and SHA-256 | [Dataset guide](data/README.md#dvc-versioning) |
+| Experiment tracking | Record data, code, metrics, and a verified model artifact in MLflow | [Tracking](docs/EXPERIMENT_TRACKING.md) |
+| Model registry | Compare a candidate with the champion on ranking, detections, and false alarms | [Registry](docs/MODEL_REGISTRY.md) · [Deployment](docs/REGISTRY_DEPLOYMENT.md) |
+| Prediction feedback | Store predictions and outcomes, report quality, and export labeled data | [Feedback](docs/PREDICTION_FEEDBACK.md) |
+| Retraining | Train a candidate from the benchmark or a versioned feedback snapshot | [Retraining](docs/AUTOMATED_RETRAINING.md) · [Feedback training](docs/FEEDBACK_TRAINING.md) |
+| Shadow evaluation | Replay independent feedback through the champion and the candidate | [Shadow evaluation](docs/SHADOW_EVALUATION.md) |
+| Approval and staging | Require a recorded human decision, then deploy the exact approved model | [Approval](docs/CONTROLLED_PROMOTION.md) · [Staging](docs/STAGING_DEPLOYMENT.md) |
+| Canary | Split traffic, fall back to the champion on failure, and review outcomes at each stage | [Canary](docs/CANARY_DEPLOYMENT.md) · [Outcome review](docs/CANARY_OUTCOME_EVALUATION.md) · [Rollout](docs/PROGRESSIVE_CANARY_ROLLOUT.md) |
+| Final promotion | Route all gateway traffic to the reviewed model, with rollback | [Final promotion](docs/FINAL_MODEL_PROMOTION.md) |
 
-The monitoring profile also loads Prometheus alerts for an unreachable API scrape target and a sustained increase in prediction server errors. The Compose smoke test verifies that the availability alert fires during a test outage and clears after recovery. [Operational alerts and Codespaces instructions](docs/MONITORING.md#operational-alerts)
+## Operations
 
-CI also publishes a `linux/amd64` demo image to GitHub Container Registry. After checking out the matching release commit, start the published image and monitoring services with one command.
+The [operations guide](docs/OPERATIONS.md) lists the commands for deployment, status, rollback, backup, and common problems.
 
-```bash
-image='ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_DIGEST'
-python3 docker/verify_attestations.py "$image" "$(git rev-parse HEAD)" && \
-  bash docker/run_demo.sh "$image" --monitoring
-```
+| Area | What is included | Guide |
+| --- | --- | --- |
+| Monitoring | API metrics, Grafana dashboard, and tested alerts | [Monitoring](docs/MONITORING.md) |
+| Published images | Digest-pinned start, upgrade, and rollback | [Container registry](docs/GHCR.md) |
+| Security | Vulnerability audit, SBOM, and restricted containers | [Security audit](docs/SECURITY_AUDIT.md) |
+| Provenance | Signed build and SBOM attestations | [Verification](docs/ARTIFACT_PROVENANCE.md) |
+| Recovery | Checksummed backup and restore | [Recovery](docs/RECOVERY.md) |
 
-The launcher checks the image revision before starting Compose and reuses the selected verified model on repeat starts. It records a release only after Compose is healthy and the API reports the expected model run. Use `--status` to inspect the last two healthy releases and `--rollback` from the matching previous checkout to restore its exact model. CI tests a release upgrade, an unhealthy deployment, and a rollback that restores the original prediction. [Upgrade and rollback in Codespaces](docs/GHCR.md#upgrade-and-rollback)
+Pull requests run the Python tests, the image audit, and the complete Compose lifecycle, including staging, canary, rollback, and recovery.
 
-Create a portable backup with `python3 docker/recovery.py backup backups/machineguard-release.zip`. The recovery command checks the archive and restores the saved model and release history in a new Compose project. [Backup and disaster recovery](docs/RECOVERY.md)
+## Limitations
 
-CI scans each candidate and release application image (Python 3.12 on Debian Trixie) for OS and Python dependency vulnerabilities with Trivy. Its audit artifacts include a CycloneDX Software Bill of Materials (SBOM), the vulnerability report, and an image-linked summary listing all critical findings and each unique High vulnerability. The release gate requires all reported critical vulnerabilities with available fixes to be resolved. [Image security audit and SBOM](docs/SECURITY_AUDIT.md)
+- AI4I is synthetic and contains single observations. The project does not estimate Remaining Useful Life or predict when a machine will fail.
+- The test split has 51 failures, so one changed detection moves recall by about two percentage points. Failure scores have not been calibrated.
+- Anomaly flags have no ground-truth labels. They show distance from the training reference and do not confirm a fault.
+- The API has no authentication, rate limit, or request size limit. Published ports bind to the loopback interface.
+- Backups do not include feedback snapshots, the canary journal, or host traffic history.
+- The base image has 16 High vulnerabilities without a Debian fix at the time of the [system audit](reports/SYSTEM_AUDIT.md).
 
-The final system audit reviews the High vulnerabilities, container restrictions, and API input handling. It also compares all 1,500 served validation results with the saved artifacts and reports API latency, throughput, and memory. [System audit and performance](reports/SYSTEM_AUDIT.md)
-
-Release CI uses GitHub OIDC to create signed build provenance and SBOM attestations for the audited GHCR image digest. A fresh runner verifies both attestations against the expected workflow and source commit, compares the signed inventory with the original audit, and rejects mismatched identities and digests. [Artifact verification and Codespaces instructions](docs/ARTIFACT_PROVENANCE.md)
-
-## Monitoring
-
-After preparing the model in Docker Compose, start the optional monitoring profile.
-
-```bash
-docker compose --profile monitoring up --no-build --wait
-```
-
-Open the **MachineGuard API** dashboard in Grafana on port `3000` to view scrape status, prediction requests by HTTP status, errors, p95 latency, and model alerts. Replay demo traffic to verify the metrics in Prometheus and Grafana. In Codespaces, forward port `3000` with **Private** visibility. [Monitoring setup and demo](docs/MONITORING.md)
-
-Alertmanager on port `9093` groups operational alerts and sends firing and recovery notifications to a local demo webhook. Forward port `9093` with **Private** visibility in Codespaces. [Alert delivery demo](docs/MONITORING.md#alert-delivery-demo)
-
-The batch drift experiment compares the original AI4I training split, original validation, and a copy of validation with a **+10 Nm** torque offset. With the same verified XGBoost artifact and frozen alert threshold, the simulated offset increased the validation alert count from **52 to 182** out of 1,500 rows. [Drift results and reproduction steps](reports/DRIFT_MONITORING.md)
+MachineGuard is a decision-support demo. It does not replace qualified maintenance personnel or safety systems.
 
 ## Repository structure
 
@@ -207,7 +172,10 @@ MachineGuard-AI/
 │   ├── processed/                # Storage reserved for generated data
 │   └── README.md                  # Download, provenance, and attribution
 ├── docs/
-│   ├── ARCHITECTURE.md            # Implemented pipeline and target runtime
+│   ├── DEMO.md                    # Guided demo from a clean checkout
+│   ├── OPERATIONS.md              # Deployment, rollback, backup, and troubleshooting
+│   ├── PORTFOLIO.md               # Project summary for a CV, LinkedIn, and interviews
+│   ├── ARCHITECTURE.md            # Pipeline, runtime, and release diagrams
 │   ├── ARTIFACT_PROVENANCE.md     # Signed provenance and SBOM verification
 │   ├── AUTOMATED_RETRAINING.md    # Repeatable candidate training and feedback review
 │   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
@@ -320,6 +288,9 @@ MachineGuard-AI/
 │   │   ├── drift.py               # Paired torque simulation and distribution metrics
 │   │   ├── feedback.py            # Prediction history, labels, and quality aggregation
 │   │   └── canary_feedback.py     # Persistent canary rollout and outcome journal
+│   ├── dataset.py                 # Compatibility import for data validation
+│   ├── preprocessing.py           # Compatibility import for the feature pipeline
+│   ├── model_comparison.py        # Compatibility import for shared evaluation
 │   ├── analyze_thresholds.py      # CLI for threshold analysis
 │   ├── audit_serving.py           # CLI for serving parity and API performance
 │   ├── approve_feedback.py       # CLI for approval, staging verification, and rollback
@@ -355,15 +326,16 @@ MachineGuard-AI/
 ├── requirements-dashboard.txt     # Resolved dashboard dependency lock
 ├── requirements-mlflow.in          # Optional tracking dependency
 ├── requirements-mlflow.txt         # Resolved tracking dependency lock
+├── CHANGELOG.md                   # Release history
 ├── LICENSE
 └── README.md
 ```
 
 The existing imports from `src.dataset`, `src.preprocessing`, and `src.model_comparison` remain available.
 
-## Development roadmap
+## Project history
 
-The benchmark, model verification, FastAPI service, and Streamlit dashboard are available as a Compose stack and a registry image. CI verifies API metrics with demo traffic. The dashboard presents failure risk, anomaly results, and explanations from the API. The batch drift report measures input and score distributions with the verified model. [MLOps roadmap](docs/MLOPS_ROADMAP.md)
+The [MLOps roadmap](docs/MLOPS_ROADMAP.md) records each milestone with its acceptance criteria and lists possible extensions after version 1.0. The [portfolio summary](docs/PORTFOLIO.md) describes the project for a CV or interview.
 
 ## Dataset and license
 

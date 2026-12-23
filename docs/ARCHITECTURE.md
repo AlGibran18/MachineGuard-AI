@@ -62,29 +62,54 @@ flowchart LR
 
 The data loader and feature pipeline share the same feature names and units. `UDI`, `Product ID`, and failure-mode flags stay outside classifier inputs. Existing CLI modules call the reusable components directly.
 
-## Target serving and MLOps architecture
+## Runtime architecture
 
-This diagram places the implemented MLflow artifact, FastAPI service, and Streamlit dashboard in the planned demo stack.
+Docker Compose runs one shared application image for model preparation, the APIs, and the dashboard. Only the ports shown with a number are published, and they bind to the loopback interface.
 
 ```mermaid
 flowchart LR
-    Data["DVC dataset version"] --> Training["Training and validation"]
-    Training --> Tracking["MLflow runs and model artifact"]
-    Tracking --> Gate["Evaluation and promotion gate"]
-    Gate --> Registry["Versioned model and manifest"]
-    Registry --> API["FastAPI inference"]
-    Input["Validated operating readings"] --> API
-    API --> UI["Streamlit dashboard"]
-    Training --> Detector["Verified reference detector"]
-    Detector --> API
-    API --> Anomaly["Isolation Forest score"]
-    API --> Explanation["Explanation of the served score"]
-    Anomaly --> UI
-    Explanation --> UI
-    API --> Operations["Serving metrics"]
-    Data --> Drift["Batch feature and score drift report"]
-    Tracking --> Drift
+    User(["Operator browser"]) --> UI["Dashboard :8501"]
+    UI --> API["Benchmark API"]
+    Client(["API client"]) --> Gateway["Canary gateway :8002"]
+    subgraph Serving
+        API --> Classifier["Failure classifier"]
+        API --> Detector["Anomaly detector"]
+        API --> Explainer["Verified explanation"]
+        Gateway --> API
+        Gateway --> Staging["Staging API :8001"]
+        Gateway --> Production["Production API"]
+    end
+    Prepare["Model preparation"] --> State[("Model volume")]
+    State --> API
+    State --> Staging
+    State --> Production
+    API --> History[("Prediction history")]
+    Gateway --> Journal[("Canary journal")]
+    Prometheus["Prometheus :9090"] -->|"scrapes"| API
+    Prometheus -->|"scrapes"| Gateway
+    Prometheus --> Alerts["Alertmanager :9093"]
+    Grafana["Grafana :3000"] --> Prometheus
 ```
+
+The dashboard always uses the benchmark API. The staging, canary, and production services start only for the feedback model lifecycle, and the monitoring services start with the `monitoring` profile.
+
+## Release architecture
+
+```mermaid
+flowchart LR
+    PR["Pull request"] --> Tests["Python tests and serving parity"]
+    PR --> Candidate["Candidate image"]
+    Candidate --> Audit["Vulnerability audit and SBOM"]
+    Audit --> Lifecycle["Compose, registry, staging, and recovery checks"]
+    Lifecycle --> Main["Merge to main"]
+    Tests --> Main
+    Main --> Release["Build, test, and audit the release image"]
+    Release --> Registry["Publish by digest"]
+    Registry --> Sign["Sign provenance and SBOM"]
+    Sign --> Verify["Verify on a fresh runner"]
+```
+
+## Contracts
 
 - **Artifact contract.** Store the fitted preprocessing pipeline with the classifier. Record the feature schema, dataset version and SHA-256, source commit, dependency versions, evaluation split, and decision threshold. Check that the serialized artifact reproduces the local pipeline predictions.
 - **Inference contract.** Validate the same six input features at the API boundary. Return the model identifier, threshold, and failure score. Anomaly scores describe a separate task. An explanation comes from the pipeline that produced the score and must reproduce it.
@@ -93,4 +118,4 @@ flowchart LR
 
 AI4I supports a synthetic, observation-level benchmark. The serving target is a portfolio demo for maintenance decision support, with the same scope stated in the [project charter](PROJECT_CHARTER.md).
 
-The [MLOps roadmap](MLOPS_ROADMAP.md) maps these components to incremental deliverables and verification checks.
+The [MLOps roadmap](MLOPS_ROADMAP.md) maps these components to their deliverables and verification checks. The [operations guide](OPERATIONS.md) lists the commands for running them.

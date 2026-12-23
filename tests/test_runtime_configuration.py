@@ -44,4 +44,9 @@ def test_image_runs_as_the_application_user_without_git():
 def test_dashboard_does_not_look_up_the_public_address_at_startup():
     config = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
     assert config["browser"]["serverAddress"] == "localhost"
+    assert config["browser"]["gatherUsageStats"] is False
     assert "--browser.gatherUsageStats" in SERVICES["dashboard"]["command"]
+
+
+def test_image_disables_mlflow_telemetry():
+    assert "MLFLOW_DISABLE_TELEMETRY=true" in (ROOT / "Dockerfile").read_text(encoding="utf-8")

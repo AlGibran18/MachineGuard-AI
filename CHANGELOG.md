@@ -1,0 +1,38 @@
+# Changelog
+
+## 1.0.0
+
+The first complete release of MachineGuard AI, a predictive maintenance benchmark with a reproducible path from experiments to controlled model serving.
+
+### Machine learning
+
+- Validated and versioned AI4I 2020 dataset with a fixed 70/15/15 stratified split.
+- XGBoost failure classifier with a frozen alert threshold. Test Average Precision is 0.7510, with 37 of 51 recorded failures detected and 14 false alarms.
+- Isolation Forest anomaly detector with a threshold from training rows without recorded failures.
+- Exact TreeSHAP explanations for XGBoost and coefficient contributions for Logistic Regression.
+
+### Serving
+
+- FastAPI endpoints for prediction, explanation, anomaly detection, and combined analysis.
+- Streamlit dashboard with failure risk, anomaly check, feature contributions, history, and feedback.
+- Persistent prediction history with outcome feedback and quality reports.
+
+### MLOps
+
+- MLflow tracking, verified model artifacts, model registry, and a promotion gate.
+- Candidate retraining, versioned feedback datasets, and shadow evaluation.
+- Human approval, staging, progressive canary traffic, final promotion, and rollback.
+- Prometheus metrics, Grafana dashboard, operational alerts, and a batch drift report.
+
+### Release engineering
+
+- Docker Compose stack with restricted application containers. MLflow and Streamlit usage reporting is disabled in the image.
+- Release images with a vulnerability audit, CycloneDX SBOM, and signed provenance.
+- Release rollback, checksummed backup, and disaster recovery.
+
+### Known limitations
+
+- The AI4I dataset is synthetic. The results do not establish performance on real equipment.
+- The API has no authentication, rate limit, or request size limit.
+- Backups do not include feedback snapshots, the canary journal, or host traffic history.
+- The base image has 16 High vulnerabilities without a Debian fix, reviewed in the [system audit](reports/SYSTEM_AUDIT.md).

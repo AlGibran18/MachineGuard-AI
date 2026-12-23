@@ -1,4 +1,7 @@
 import pytest
+
+pytest.importorskip("mlflow")
+
 from mlflow import MlflowClient
 
 from src import final_promotion as final
