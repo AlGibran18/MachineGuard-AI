@@ -62,7 +62,11 @@ curl -sS http://127.0.0.1:8000/predict \
 
 An alert is raised when the returned probability meets or exceeds the model's threshold. Invalid JSON or readings return HTTP `422` with field-level error details. [Input units and feature definitions](DATA_DICTIONARY.md) · [XGBoost benchmark and interpretation](../reports/XGBOOST_MODEL_CARD.md)
 
-Successful predictions receive a persisted prediction ID. Use `GET /predictions` for paginated history, `POST /predictions/{prediction_id}/feedback` for outcome feedback, and `GET /feedback/quality` for labeled model evaluation. [Feedback API and export guide](PREDICTION_FEEDBACK.md)
+Successful predictions receive a persisted prediction ID. Use `GET /predictions` for filtered and paginated history, `GET /predictions/{prediction_id}` for one prediction with its explanation, `POST /predictions/{prediction_id}/feedback` for outcome feedback, and `GET /feedback/quality` for labeled model evaluation. [Feedback API and export guide](PREDICTION_FEEDBACK.md)
+
+`GET /deployment` describes the loaded model, its benchmark metrics, the anomaly detector, and the release. It also reads the registered versions and the champion alias from the MLflow store on each request, because the champion can change while the API runs. If the registry cannot be read, `registry` is null and `registry_error` gives the reason. The other fields remain available.
+
+`GET /registry/versions/{version}` returns the run, benchmark metrics, and latest gate evidence of one registered version. The evidence must name the same version, run, and file, otherwise it is withheld and `evidence_error` gives the reason. `GET /promotions` returns the approved and production versions, promotion ID, reviewed traffic stages, and decisions for each feedback source. Both routes are read-only. They omit the names and notes of reviewers because the API has no authentication.
 
 ## Analyze an observation
 
@@ -149,6 +153,21 @@ Every explanation is checked against its margin and the served score. If a check
 ### Read the anomaly result
 
 The anomaly score measures how unusual the readings are relative to AI4I training rows without recorded failures. It is not a failure probability, and it can disagree with the failure alert. [Threshold and validation overlap](../reports/ISOLATION_FOREST_VALIDATION.md)
+
+## Read the drift report
+
+`GET /drift` compares the newest 500 predictions of the loaded model with the 7,000 AI4I training rows. It returns `insufficient_data` until the model has 100 stored predictions.
+
+| Field | Meaning |
+| --- | --- |
+| `metric` | Total variation for the machine type, and the first Wasserstein distance in the unit of the input for the other values |
+| `distance` | Distance between the stored predictions and the training rows |
+| `sampling_limit` | The 95th percentile of the same distance for 200 random training samples with the same number of rows |
+| `exceeds_limit` | Whether the distance is larger than the sampling limit |
+
+The report also compares the failure scores. The limits describe sampling variation and are not alert thresholds. Seven values are checked, so one can exceed its limit by chance. A drift result says nothing about model quality without recorded outcomes.
+
+The training inputs are stored as `drift/training_reference.json` on the anomaly detector run with a SHA-256 tag. `python -m src.prepare_detector` adds them to a detector from an earlier version when the benchmark CSV is available. Without a verified reference, `GET /drift` returns `503` and the other routes keep working. The separate [batch drift report](../reports/DRIFT_MONITORING.md) measures a simulated torque offset.
 
 ## Anomaly detector artifact
 

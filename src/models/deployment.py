@@ -12,6 +12,9 @@ from src.model_registry import CHAMPION_ALIAS, EVIDENCE_TAG, MODEL_NAME
 from src.models.artifacts import ARTIFACT_PATH, MANIFEST_TAG, require_verified_run
 
 
+EVIDENCE_PATH = r"evidence/registry/[a-f0-9]{32}\.json"
+
+
 @dataclass(frozen=True)
 class ModelSelection:
     run_id: str
@@ -27,7 +30,7 @@ class ModelSelection:
                 or not isinstance(self.model_version, str)
                 or not re.fullmatch(r"[1-9][0-9]*", self.model_version)
                 or not isinstance(self.gate_evidence, str)
-                or not re.fullmatch(r"evidence/registry/[a-f0-9]{32}\.json", self.gate_evidence)
+                or not re.fullmatch(EVIDENCE_PATH, self.gate_evidence)
             ):
                 raise ValueError("A registry selection requires a run ID, model version, and gate evidence path.")
 

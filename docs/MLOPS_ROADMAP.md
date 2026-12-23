@@ -36,32 +36,24 @@ MachineGuard uses the separation of data, feature engineering, models, serving, 
 | Progressive canary rollout — implemented | [Evidence-bound traffic promotion and rollback](PROGRESSIVE_CANARY_ROLLOUT.md) | Verify sequential 10%, 25% and 50% stages, independent fresh cohorts, rejected stale and insufficient evidence, durable decisions, idempotent retry and Champion-only recovery. |
 | Final model promotion — implemented | [Source-scoped production registry and full gateway deployment](FINAL_MODEL_PROMOTION.md) | Verify all three independent rollout reviews, production alias and model identity, healthy 100% routing, source isolation, previous-model or Champion rollback, interruption recovery and unchanged benchmark deployment. |
 | Anomaly and explanation serving — implemented | [Verified detector artifact with anomaly, explanation, and analysis endpoints](INFERENCE_API.md#analyze-an-observation) | Reproduce the detector threshold and flags after reloading, reconstruct every served score for both model families, bind gateway explanations to the serving model, and preserve predictions when a detector or explanation is unavailable. |
-| Dashboard enhancement — implemented | [Failure risk, anomaly results, explanations, and model identity](DASHBOARD.md#read-the-analysis) from the API in Streamlit | Compare every displayed value with the API response and cover unavailable analysis states. |
+| Dashboard enhancement — implemented | [Overview, predictive analysis, history, monitoring, and model registry pages](DASHBOARD.md#pages) in Streamlit | Compare every displayed analysis value with the API response, open every page against a live API, and cover unavailable services. |
 | Final system audit — implemented | [High vulnerability review, container restrictions, serving parity, and performance](../reports/SYSTEM_AUDIT.md) | Remove unneeded system packages, attribute every remaining High vulnerability, reject malformed input, match all 1,500 served validation results with the saved artifacts, and repeat the Compose lifecycle checks. |
+| Documentation and release 1.0 — implemented | [Demo guide](DEMO.md), [operations guide](OPERATIONS.md), [portfolio summary](PORTFOLIO.md), and [changelog](../CHANGELOG.md) | Follow the demo from a clean checkout, verify every documented link and command, and release only a verified commit and image. |
 
 The [architecture](ARCHITECTURE.md) describes the boundaries between these components. The [evaluation protocol](PREPROCESSING.md#evaluation-protocol) applies to any new classifier or decision threshold.
 
-## Planned repository additions
+## Possible extensions after version 1.0
 
-This is the layout to introduce as each component becomes runnable and testable.
+These ideas are outside version 1.0 and need their own data, scope, and evaluation.
 
-```text
-MachineGuard-AI/
-├── .dvc/                       # Data versioning configuration
-├── configs/                    # Experiment and evaluation settings
-├── docker/                     # Runtime build and smoke-check tooling
-├── monitoring/                 # Prometheus configuration and Grafana dashboards
-├── src/
-│   ├── data/                    # Acquisition, validation, and lineage
-│   ├── features/                # Shared training and serving input schema
-│   ├── models/                  # Training, evaluation, and model packaging
-│   ├── anomaly/                 # Separate anomaly detector
-│   ├── api/                     # Prediction request and response contracts
-│   ├── dashboard/              # Streamlit portfolio demo
-│   └── monitoring/             # Batch drift metrics and simulation
-├── tests/                       # Unit, contract, and runtime smoke tests
-└── compose.yaml                 # Local serving stack and future monitoring services
-```
+| Extension | What it needs first |
+| --- | --- |
+| Remaining Useful Life estimation | A run-to-failure time-series dataset, such as NASA C-MAPSS, and a separate evaluation design |
+| Field evaluation | Labeled readings from real equipment and calibrated failure scores |
+| Live sensor integration | A streaming source, input quality checks, and authentication |
+| Deep learning models | A sequence dataset where they can be compared fairly with the current benchmark |
+| Network deployment | Authentication, rate limits, and request size limits |
+| Extended backup | Consistent snapshots of feedback datasets, the canary journal, and host traffic history |
 
 ## Review and promotion
 

@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 
+from src import __version__
 from src.api.schemas import (
     DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, AnalysisResponse, AnomalyResponse, Explanation, FeedbackRequest,
     HealthResponse, PredictionRequest, PredictionResponse,
@@ -322,7 +323,7 @@ def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTranspor
             app.state.router = router
             yield
 
-    app = FastAPI(title="MachineGuard AI Canary", lifespan=lifespan)
+    app = FastAPI(title="MachineGuard AI Canary", version=__version__, lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, error: RequestValidationError):

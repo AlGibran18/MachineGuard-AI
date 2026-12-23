@@ -4,9 +4,10 @@ import os
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from time import perf_counter
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Path as ApiPath, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -15,17 +16,21 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from src import __version__
 from src.anomaly.artifacts import load_reference_detector
 from src.api.analysis import detect, explain, logger
+from src.api.deployment import describe_deployment, served_model, source_promotions, version_detail
 from src.api.metrics import ApiMetrics
 from src.api.schemas import (
-    DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, AnalysisResponse, AnomalyResponse, ExplainedPrediction,
-    FeedbackRequest, HealthResponse, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
-    QualityReport,
+    DETECTOR_UNAVAILABLE, DRIFT_UNAVAILABLE, EXPLANATION_UNAVAILABLE, OTHER_MODEL, REGISTRY_UNAVAILABLE,
+    AnalysisResponse, AnomalyResponse, DeploymentResponse, DriftReport, ExplainedPrediction, FeedbackRequest,
+    HealthResponse, PredictionDetail, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
+    QualityReport, SourcePromotion, VersionDetail,
 )
 from src.models.artifacts import ModelArtifact, load_serving_artifact
 from src.models.deployment import ModelSelection, verify_registry_binding
 from src.monitoring.feedback import FeedbackConflict, FeedbackStore, PredictionNotFound
+from src.monitoring.live_drift import WINDOW_PREDICTIONS, DriftMonitor, load_drift_reference
 from src.track_experiment import tracking_uri
 
 
@@ -61,12 +66,22 @@ def create_app() -> FastAPI:
         except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
             raise RuntimeError(f"Could not load verified MLflow run {selection.run_id}. {error}") from error
         app.state.selection = selection
+        app.state.registry_client = client
+        app.state.served_model = served_model(run, selection, app.state.artifact.threshold)
         try:
             app.state.detector = load_reference_detector(client)
         except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
             # The detector is independent of the classifier, so failure predictions stay available.
             logger.warning("Anomaly detection is unavailable. %s", error)
             app.state.detector = None
+        try:
+            if app.state.detector is None:
+                raise ValueError("The drift reference belongs to the anomaly detector run.")
+            app.state.drift = DriftMonitor(load_drift_reference(client, app.state.detector.run_id), app.state.artifact)
+        except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
+            logger.warning("Drift monitoring is unavailable. %s", error)
+            app.state.drift = None
+        app.state.store = store
         feedback = FeedbackStore(Path(os.getenv("MACHINEGUARD_PREDICTION_DB", str(store / "predictions.sqlite3"))))
         try:
             feedback.initialize()
@@ -78,10 +93,14 @@ def create_app() -> FastAPI:
         finally:
             del app.state.artifact
             del app.state.selection
+            del app.state.registry_client
+            del app.state.served_model
             del app.state.detector
+            del app.state.drift
+            del app.state.store
             del app.state.feedback
 
-    app = FastAPI(title="MachineGuard AI", lifespan=lifespan)
+    app = FastAPI(title="MachineGuard AI", version=__version__, lifespan=lifespan)
     metrics = ApiMetrics()
 
     @app.middleware("http")
@@ -118,6 +137,41 @@ def create_app() -> FastAPI:
         selection: ModelSelection = request.app.state.selection
         return HealthResponse(status="ready", model_run_id=selection.run_id, model_version=selection.model_version)
 
+    @app.get("/deployment")
+    def deployment(request: Request) -> DeploymentResponse:
+        state = request.app.state
+        return describe_deployment(state.registry_client, state.served_model, state.detector)
+
+    @app.get("/registry/versions/{version}")
+    def registry_version(
+        version: Annotated[str, ApiPath(pattern=r"^[1-9][0-9]{0,8}$")], request: Request,
+    ) -> VersionDetail:
+        try:
+            detail = version_detail(request.app.state.registry_client, version)
+        except (OSError, ValueError, MlflowException) as error:
+            logger.warning("Registry version %s could not be read. %s", version, error)
+            raise HTTPException(status_code=503, detail=REGISTRY_UNAVAILABLE) from error
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Registry version was not found.")
+        return detail
+
+    @app.get("/promotions")
+    def promotions(request: Request) -> list[SourcePromotion]:
+        try:
+            return source_promotions(request.app.state.registry_client, request.app.state.store)
+        except (OSError, MlflowException, sqlite3.Error) as error:
+            logger.warning("Promotion state could not be read. %s", error)
+            raise HTTPException(status_code=503, detail=REGISTRY_UNAVAILABLE) from error
+
+    @app.get("/drift")
+    def drift(request: Request) -> DriftReport:
+        """Compare the newest predictions of the served model with its training data."""
+        state = request.app.state
+        if state.drift is None:
+            raise HTTPException(status_code=503, detail=DRIFT_UNAVAILABLE)
+        run_id = state.selection.run_id
+        return state.drift.report(state.feedback.history(WINDOW_PREDICTIONS, 0, model_run_id=run_id).items)
+
     def score(payload: PredictionRequest, request: Request) -> PredictionResponse:
         artifact: ModelArtifact = request.app.state.artifact
         probability = float(artifact.pipeline.predict_proba(payload.to_model_input())[0, 1])
@@ -129,8 +183,10 @@ def create_app() -> FastAPI:
             model_version=request.app.state.selection.model_version,
         )
 
-    def record(payload: PredictionRequest, request: Request, prediction: PredictionResponse) -> PredictionResponse:
-        prediction = request.app.state.feedback.record(payload, prediction)
+    def record(
+        payload: PredictionRequest, request: Request, prediction: PredictionResponse, anomaly: AnomalyResponse | None = None,
+    ) -> PredictionResponse:
+        prediction = request.app.state.feedback.record(payload, prediction, anomaly)
         if prediction.alert:
             metrics.alerts.inc()
         return prediction
@@ -160,7 +216,7 @@ def create_app() -> FastAPI:
         detector = request.app.state.detector
         anomaly = detect(detector, payload) if detector is not None else None
         return AnalysisResponse(
-            prediction=record(payload, request, prediction),
+            prediction=record(payload, request, prediction, anomaly),
             explanation=explanation,
             explanation_error=None if explanation else EXPLANATION_UNAVAILABLE,
             anomaly=anomaly,
@@ -170,8 +226,32 @@ def create_app() -> FastAPI:
     @app.get("/predictions")
     def prediction_history(
         request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 20, offset: Annotated[int, Query(ge=0, le=2**63-1)] = 0,
+        alert: bool | None = None, anomaly: Literal["flagged", "in_range", "not_checked"] | None = None,
+        outcome: Literal["missing", "recorded", "failure", "no_failure"] | None = None,
+        date_from: date | None = None, date_to: date | None = None,
     ) -> PredictionHistory:
-        return request.app.state.feedback.history(limit, offset)
+        """List predictions from the newest. Filters combine, and the inclusive dates use UTC."""
+        return request.app.state.feedback.history(
+            limit, offset, alert=alert, anomaly=anomaly, outcome=outcome, date_from=date_from, date_to=date_to,
+        )
+
+    @app.get("/predictions/{prediction_id}")
+    def prediction_detail(
+        prediction_id: Annotated[str, ApiPath(pattern=r"^[a-f0-9]{32}$")], request: Request,
+    ) -> PredictionDetail:
+        """Explain a stored prediction only when the loaded model made it and reproduces its score."""
+        state = request.app.state
+        try:
+            prediction = state.feedback.get(prediction_id)
+        except PredictionNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        if prediction.model_run_id != state.selection.run_id:
+            return PredictionDetail(**prediction.model_dump(), explanation_error=OTHER_MODEL)
+        explanation = explain(state.artifact, prediction.readings, prediction.failure_probability)
+        return PredictionDetail(
+            **prediction.model_dump(), explanation=explanation,
+            explanation_error=None if explanation else EXPLANATION_UNAVAILABLE,
+        )
 
     @app.post("/predictions/{prediction_id}/feedback")
     def record_feedback(

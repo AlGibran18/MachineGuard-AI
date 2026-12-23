@@ -1,6 +1,7 @@
 # A fixed address stops Streamlit from looking up and logging the public IP address of the host at startup.
 [browser]
 serverAddress = "localhost"
+gatherUsageStats = false
 
 [client]
 toolbarMode = "viewer"
@@ -9,5 +10,17 @@ toolbarMode = "viewer"
 base = "light"
 primaryColor = "#00736B"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F1F6F6"
+secondaryBackgroundColor = "#F4F8F9"
 textColor = "#142C36"
+borderColor = "#D3DEE3"
+baseRadius = "0.5rem"
+headingFontSizes = ["1.65rem", "1.35rem", "1.1rem"]
+metricValueFontSize = "1.6rem"
+dataframeHeaderBackgroundColor = "#EDF2F5"
+
+[theme.sidebar]
+backgroundColor = "#0B1F2E"
+secondaryBackgroundColor = "#17394A"
+textColor = "#DCE8ED"
+borderColor = "#234557"
+primaryColor = "#3CC4B6"

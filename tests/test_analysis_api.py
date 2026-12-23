@@ -6,6 +6,9 @@ from urllib.request import url2pathname
 import numpy as np
 import pandas as pd
 import pytest
+
+pytest.importorskip("mlflow")
+
 from fastapi.testclient import TestClient
 from mlflow import MlflowClient
 from scipy.special import expit
@@ -17,8 +20,10 @@ from src.anomaly.artifacts import (
 )
 from src.anomaly.isolation_forest import fit_isolation_forest
 from src.api import app as serving
-from src.api.schemas import DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, PredictionRequest
+from src.api.deployment import registry_state
+from src.api.schemas import DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, REGISTRY_UNAVAILABLE, PredictionRequest
 from src.features.preprocessing import DataPartition, DataSplits
+from src.model_registry import CHAMPION_ALIAS, MODEL_NAME
 from src.models.boosting import build_xgboost
 from src.models.explainability import explain_observation
 from src.models.logistic import build_logistic_baseline
@@ -150,7 +155,10 @@ def test_analysis_routes_agree_with_prediction_and_detector(configured_model, de
         assert analysis["explanation"] == explanation and analysis["anomaly"] == anomaly
         history = client.get("/predictions").json()
         assert history["total"] == 2
-        assert history["items"][0]["prediction_id"] == analysis["prediction"]["prediction_id"]
+        latest, plain = history["items"]
+        assert latest["prediction_id"] == analysis["prediction"]["prediction_id"]
+        assert (latest["anomaly_score"], latest["is_anomaly"]) == (anomaly["anomaly_score"], anomaly["is_anomaly"])
+        assert (plain["anomaly_score"], plain["is_anomaly"]) == (None, None)
         for route in ROUTES:
             assert client.post(route, json={**EXAMPLE, "torque_nm": -1}).status_code == 422
         metrics = client.get("/metrics").text
@@ -178,3 +186,30 @@ def test_unverified_explanation_is_withheld_without_losing_the_prediction(config
         analysis = client.post("/analyze", json=EXAMPLE).json()
         assert "explanation" not in analysis and analysis["explanation_error"] == EXPLANATION_UNAVAILABLE
         assert analysis["prediction"]["prediction_id"] and analysis["anomaly"]
+
+
+def test_deployment_describes_the_served_model_and_registry(configured_model, detector, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("MACHINEGUARD_IMAGE_REVISION", "a" * 40)
+    with TestClient(serving.create_app()) as client:
+        body = client.get("/deployment").json()
+        assert body["image_revision"] == "a" * 40
+        assert (body["model"]["run_id"], body["model"]["version"]) == (configured_model[2], None)
+        assert body["model"]["decision_threshold"] == client.post("/predict", json=EXAMPLE).json()["decision_threshold"]
+        assert (body["detector"]["run_id"], body["detector"]["version"]) == (detector.run_id, "1")
+        assert body["registry"]["champion"] is None and body["registry"]["versions"] == []
+
+        monkeypatch.setattr("src.api.deployment.registry_state", lambda _client: (_ for _ in ()).throw(OSError("locked")))
+        body = client.get("/deployment")
+        assert body.status_code == 200 and body.json()["registry"] is None
+        assert body.json()["registry_error"] == REGISTRY_UNAVAILABLE
+
+
+def test_registry_state_follows_the_champion_alias(tmp_path):
+    client = MlflowClient(tracking_uri=tracking_uri(tmp_path))
+    assert registry_state(client).versions == []
+    client.create_registered_model(MODEL_NAME)
+    for _ in range(2):
+        client.create_model_version(MODEL_NAME, source=str(tmp_path / "model"))
+    client.set_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS, "1")
+    state = registry_state(client)
+    assert state.champion == "1" and [item.version for item in state.versions] == ["2", "1"]

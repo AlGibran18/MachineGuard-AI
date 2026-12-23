@@ -1,5 +1,7 @@
 # MachineGuard AI XGBoost model card
 
+This card covers the failure classifier served by version 1.0, its explanations, and the separate anomaly detector.
+
 ## Model and intended use
 
 MachineGuard classifies whether six operating-condition readings are associated with an observation labeled `Machine failure` in the synthetic AI4I 2020 benchmark. Its intended use is a portfolio demonstration of maintenance decision support. Operational deployment would require evaluation with labeled field data.
@@ -36,7 +38,25 @@ The test partition contains 1,500 observations, including 51 recorded failures. 
 
 The fixed threshold detected 37 of the 51 recorded failures, missed 14, and produced 14 false alarms. The validation budget of 20 false alarms guided threshold selection. The test counts report what happened under that fixed rule.
 
+## Explanations
+
+Each served prediction can include exact TreeSHAP contributions in log-odds. The contributions and the base value must reconstruct the model output, and the API withholds an explanation that does not. On validation, torque, tool wear, and rotational speed had the largest mean absolute contributions. A contribution describes the model and does not identify the physical cause of a failure. [Explainability report](XGBOOST_EXPLAINABILITY.md)
+
+## Companion anomaly detector
+
+The API also serves an Isolation Forest with 200 trees, fitted on the 6,763 training rows without a recorded failure. Its threshold of `0.6250994933966336` is the 99th percentile of the scores on those rows.
+
+| Property | Value |
+| --- | --- |
+| Validation observations flagged | 22 of 1,500 |
+| Flagged observations with a recorded failure | 2 |
+| Relation to the classifier | Independent. It never changes the failure score or alert. |
+
+AI4I has no anomaly labels, so this result does not measure detection quality. [Isolation Forest validation](ISOLATION_FOREST_VALIDATION.md)
+
 ## Evaluation limits
+
+- AI4I is generated data. Its operating ranges, failure rules, and 3.39% failure rate may differ from real equipment, and the results do not transfer to another machine without a new evaluation.
 
 - The benchmark represents a recorded label for an observation. Forecasting a failure horizon or remaining useful life requires a different target and evaluation design.
 - Historical EDA included aggregate information from the full CSV, including rows later assigned to the test partition. The model fit used training only, and the threshold came from validation. Interpret these test results alongside the [evaluation protocol](../docs/PREPROCESSING.md#evaluation-protocol).

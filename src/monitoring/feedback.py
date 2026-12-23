@@ -2,7 +2,7 @@
 
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from src.api.schemas import (
-    FeedbackRequest, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
+    AnomalyResponse, FeedbackRequest, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
     QualityGroup, QualityReport,
 )
 from src.models.evaluation import evaluate_predictions
@@ -25,6 +25,16 @@ class FeedbackConflict(ValueError):
 
 
 READINGS = tuple(PredictionRequest.model_fields)
+# Added after the first releases. Older rows and plain /predict requests have no anomaly result.
+ANOMALY_COLUMNS = {
+    "anomaly_score": "REAL", "is_anomaly": "INTEGER CHECK (is_anomaly IN (0, 1))", "anomaly_threshold": "REAL",
+    "detector_version": "TEXT", "detector_run_id": "TEXT",
+}
+ANOMALY_FILTERS = {"flagged": "is_anomaly = 1", "in_range": "is_anomaly = 0", "not_checked": "is_anomaly IS NULL"}
+OUTCOME_FILTERS = {
+    "missing": "actual_failure IS NULL", "recorded": "actual_failure IS NOT NULL",
+    "failure": "actual_failure = 1", "no_failure": "actual_failure = 0",
+}
 
 
 def utc_timestamp() -> str:
@@ -35,6 +45,8 @@ def prediction_record(row: sqlite3.Row) -> PredictionRecord:
     data = dict(row)
     data["readings"] = {name: data.pop(name) for name in READINGS}
     data["alert"] = bool(data["alert"])
+    if data.get("is_anomaly") is not None:
+        data["is_anomaly"] = bool(data["is_anomaly"])
     return PredictionRecord.model_validate(data, strict=True)
 
 
@@ -74,33 +86,67 @@ class FeedbackStore:
                         OR (actual_failure IS NOT NULL AND feedback_source IS NOT NULL AND feedback_at IS NOT NULL))
                 )
             """)
+            connection.execute("BEGIN IMMEDIATE")
+            existing = {row["name"] for row in connection.execute("PRAGMA table_info(predictions)")}
+            for name, definition in ANOMALY_COLUMNS.items():
+                if name not in existing:
+                    connection.execute(f"ALTER TABLE predictions ADD COLUMN {name} {definition}")
             connection.execute("CREATE INDEX IF NOT EXISTS predictions_time ON predictions(predicted_at, prediction_id)")
 
-    def record(self, readings: PredictionRequest, prediction: PredictionResponse) -> PredictionResponse:
+    def record(
+        self, readings: PredictionRequest, prediction: PredictionResponse, anomaly: AnomalyResponse | None = None,
+    ) -> PredictionResponse:
         result = prediction.model_copy(update={"prediction_id": uuid4().hex, "predicted_at": utc_timestamp()})
         with closing(self.connect()) as connection, connection:
             connection.execute("""
                 INSERT INTO predictions (
                     prediction_id, predicted_at, machine_type, air_temperature_k, process_temperature_k,
                     rotational_speed_rpm, torque_nm, tool_wear_min, failure_probability, alert,
-                    decision_threshold, model_run_id, model_version
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    decision_threshold, model_run_id, model_version, anomaly_score, is_anomaly,
+                    anomaly_threshold, detector_version, detector_run_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 result.prediction_id, result.predicted_at, *(getattr(readings, name) for name in READINGS),
                 result.failure_probability, int(result.alert), result.decision_threshold, result.model_run_id,
-                result.model_version,
+                result.model_version, *((
+                    anomaly.anomaly_score, int(anomaly.is_anomaly), anomaly.anomaly_threshold, anomaly.detector_version,
+                    anomaly.detector_run_id,
+                ) if anomaly else (None,) * len(ANOMALY_COLUMNS)),
             ))
         return result
 
-    def history(self, limit: int, offset: int) -> PredictionHistory:
+    def history(
+        self, limit: int, offset: int, *, alert: bool | None = None, anomaly: str | None = None, outcome: str | None = None,
+        date_from: date | None = None, date_to: date | None = None, model_run_id: str | None = None,
+    ) -> PredictionHistory:
+        """Return the newest matching predictions. The dates are inclusive and use UTC."""
+        conditions, values = [], []
+        for condition, value in (
+            ("alert = ?", None if alert is None else int(alert)),
+            ("substr(predicted_at, 1, 10) >= ?", date_from and date_from.isoformat()),
+            ("substr(predicted_at, 1, 10) <= ?", date_to and date_to.isoformat()),
+            ("model_run_id = ?", model_run_id),
+        ):
+            if value is not None:
+                conditions.append(condition)
+                values.append(value)
+        conditions += [filters[name] for filters, name in ((ANOMALY_FILTERS, anomaly), (OUTCOME_FILTERS, outcome)) if name]
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
         with closing(self.connect()) as connection, connection:
             connection.execute("BEGIN")
-            total = connection.execute("SELECT COUNT(*) FROM predictions").fetchone()[0]
+            total = connection.execute(f"SELECT COUNT(*) FROM predictions{where}", values).fetchone()[0]
             rows = connection.execute(
-                "SELECT * FROM predictions ORDER BY predicted_at DESC, prediction_id DESC LIMIT ? OFFSET ?",
-                (limit, offset),
+                f"SELECT * FROM predictions{where} ORDER BY predicted_at DESC, prediction_id DESC LIMIT ? OFFSET ?",
+                (*values, limit, offset),
             ).fetchall()
         return PredictionHistory(total=total, limit=limit, offset=offset, items=[prediction_record(row) for row in rows])
+
+    def get(self, prediction_id: str) -> PredictionRecord:
+        with closing(self.connect()) as connection:
+            row = connection.execute("SELECT * FROM predictions WHERE prediction_id = ?", (prediction_id,)).fetchone()
+        if row is None:
+            raise PredictionNotFound("Prediction ID was not found.")
+        return prediction_record(row)
 
     def label(self, prediction_id: str, feedback: FeedbackRequest) -> PredictionRecord:
         with closing(self.connect()) as connection, connection:

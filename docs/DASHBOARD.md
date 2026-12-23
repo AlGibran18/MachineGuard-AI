@@ -1,22 +1,73 @@
 # MachineGuard AI dashboard
 
-The Streamlit dashboard analyzes one AI4I operating observation at a time. Streamlit checks FastAPI readiness and sends the submitted readings to `POST /analyze`. The failure prediction, explanation, and anomaly result come from that one response, and the dashboard does not recalculate them. [FastAPI contract](INFERENCE_API.md#analyze-an-observation)
+The Streamlit dashboard covers failure prediction, anomaly detection, stored predictions, model monitoring, and the model registry. Every value comes from the running services. The dashboard does not score observations or read the model store itself, and it cannot promote or roll back a model.
 
-![Dashboard analysis of the sample observation](images/dashboard.png)
+![Predictive Analysis page for an observation with a failure alert](images/dashboard.png)
+
+## Pages
+
+| Page | What it shows | Source |
+| --- | --- | --- |
+| Overview | Recent failure scores, counts, and the flagged predictions to investigate first | `GET /predictions`, `GET /deployment` |
+| Predictive Analysis | Failure score, anomaly score, and feature contributions for one set of readings | `POST /analyze` |
+| Prediction History | Stored predictions with filters, details, and the outcome form | `GET /predictions`, `GET /predictions/{prediction_id}`, `POST /predictions/{prediction_id}/feedback` |
+| Model Monitoring | Model performance, data drift, traffic, latency, and service health | `GET /deployment`, `GET /feedback/quality`, `GET /drift`, `GET /metrics`, Prometheus |
+| Model Registry | Serving and champion versions, serving stages, gate evidence, and promotion state | `GET /deployment`, `GET /registry/versions/{version}`, `GET /promotions`, the `GET /health` route of each stage |
+
+![Overview page with recent failure scores and the investigation list](images/dashboard-overview.png)
+
+Red marks a failure alert, amber marks an anomaly or a value that needs review, and teal or green marks a normal result.
+
+## Find what needs attention
+
+Every count on **Overview** describes the same scope, the newest 100 predictions. **Investigate first** lists the predictions in that scope that raised an alert or an anomaly and have no recorded outcome. Predictions with both flags come first, followed by alerts and then anomalies. Each group is sorted by failure score. The order is a reading aid and not a new model score.
+
+Select a point in the chart or a row in a table to open the prediction details. They contain the readings, both scores with their thresholds, the model and detector versions, the explanation, and the outcome. The API recomputes the explanation only when the loaded model made the prediction and reproduces its stored score. Otherwise, the details state why the explanation is unavailable.
+
+**Prediction History** filters by outcome, decision, anomaly result, and UTC date. **Needs an outcome** lists every prediction without feedback. A prediction made through `POST /predict`, or stored before version 1.0.0, has no anomaly result and appears as **Not checked**.
 
 ## Read the analysis
 
+The failure prediction, explanation, and anomaly result come from one `POST /analyze` response. The dashboard rejects a response whose explanation describes other readings. [FastAPI contract](INFERENCE_API.md#analyze-an-observation)
+
 | Section | What it shows |
 | --- | --- |
-| Failure risk | Failure score, alert threshold, and decision. A score at or above the threshold raises an alert. |
-| Anomaly check | How unusual the readings are relative to AI4I training rows without recorded failures. The score is not a failure probability and can disagree with the failure alert. |
-| What moved the failure score | The contribution of each reading in log-odds, from the largest to the smallest effect. Red bars raise the score and blue bars lower it. |
+| Failure score | Failure score, alert threshold, and decision. A score at or above the threshold raises an alert. |
+| Anomaly score | How unusual the readings are relative to AI4I training rows without recorded failures. The score is not a failure probability and can disagree with the failure alert. |
+| Model explanation | The analyzed readings, the three largest effects, and the contribution of each reading in log-odds. Red bars raise the score and teal bars lower it. |
 | Contribution values | The same values as a table, with the calculation method, base value, and model output. |
 | Model details | Model run ID, registry version, prediction ID, and detector identity from the response. |
 
-Contributions describe the model output. They do not identify the physical cause of a failure.
+Contributions describe the model output. They do not identify the physical cause of a failure. If you change the form after an analysis, a notice states that the results belong to the previous readings.
 
 The dashboard connects to the benchmark API on port `8000`. Requests through the canary gateway on port `8002` have their own history and feedback. [Canary deployment](CANARY_DEPLOYMENT.md#analyze-traffic)
+
+## Read the monitoring page
+
+![Model Monitoring page with performance, drift, traffic, and latency](images/dashboard-monitoring.png)
+
+| Section | How to read it |
+| --- | --- |
+| Server error rate and p95 latency | Values since the API started. The p95 is estimated from the histogram buckets of `GET /metrics`, in the same way as Prometheus. |
+| Feedback coverage | Share of all stored predictions with a recorded outcome. |
+| Model performance | Benchmark results of the served model beside the quality from its recorded outcomes. The two describe different data, so compare them with care. |
+| Data drift | Distance between recent predictions of the served model and the AI4I training rows. It needs at least 100 predictions. [Drift report](INFERENCE_API.md#read-the-drift-report) |
+| Requests and latency over time | The last hour from Prometheus. Start Docker Compose with the `monitoring` profile to record it. |
+| Service health | The API, detector, serving stages, and Prometheus with its firing alerts. |
+
+A drift limit is the distance that 95% of random training samples of the same size stay below. A value above it shows that the inputs differ from the training data. It does not show that the model became worse, and readings entered by hand usually exceed it.
+
+## Read the deployment status
+
+**Serving version** is the model loaded by the API. **Champion version** is the version approved in the registry. A promotion changes only the champion, so the two differ until the new champion is deployed, and the page explains the difference when it occurs. [Deploy the registry champion](REGISTRY_DEPLOYMENT.md)
+
+The **Deployment status** table checks four serving stages. The benchmark API is always required. Staging, the canary gateway, and production run only while their Compose profile is active, so **Not running** is their normal state in the standard demo. **Fallback** means the canary gateway returned all traffic to the champion, and the table names the recorded reason. A running stage also lists its approval run, deployment, and promotion IDs.
+
+**Feedback model promotion** reads the approved and production versions with the final promotion journal of each feedback source. **Needs review** means the journal and the registry alias disagree. Promotion and rollback stay in the reviewed command-line steps. [Final model promotion](FINAL_MODEL_PROMOTION.md)
+
+**Model run and evidence** shows the benchmark metrics, the latest gate decision, and the full identifiers of one registered version.
+
+Outside Docker Compose, set `MACHINEGUARD_STAGING_URL`, `MACHINEGUARD_CANARY_URL`, `MACHINEGUARD_PRODUCTION_URL`, or `MACHINEGUARD_PROMETHEUS_URL` in the Streamlit terminal to connect a service. A stage without a URL shows **Not configured**.
 
 ## Run locally
 
@@ -34,13 +85,13 @@ In a second terminal with the same Python environment, start the dashboard.
 python -m streamlit run src/dashboard/app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-Open [the dashboard](http://127.0.0.1:8501) and click **Analyze readings**. The form starts with a validation observation whose score equals the benchmark alert threshold. For the reference artifacts, the sample returns a score and threshold of **26.9136%** with **Failure alert**, and an anomaly score of **0.5449** against a threshold of **0.6251** with **Within the reference range**. The actual run ID comes from your API response.
+Open [the dashboard](http://127.0.0.1:8501), select **Predictive Analysis**, and click **Run analysis**. The form starts with a validation observation whose score equals the benchmark alert threshold. For the reference artifacts, the sample returns a score and threshold of **26.91%** with **Failure alert**, and an anomaly score of **0.5449** against a threshold of **0.6251** with **Within the reference range**. The actual run ID comes from your API response.
 
 The dashboard contacts `http://127.0.0.1:8000` by default. Set `MACHINEGUARD_API_URL` in the Streamlit terminal if FastAPI listens elsewhere. Use a URL that the Streamlit process can reach.
 
-For a registry-backed release, the readiness panel and prediction result display the deployed model version. Refreshing the API status clears a saved analysis when its model run or registry version differs from the current service. [Deploy the registry champion](REGISTRY_DEPLOYMENT.md).
+For a registry-backed release, the sidebar and prediction result display the deployed model version. **Refresh** clears a saved analysis when its model run or registry version differs from the current service. [Deploy the registry champion](REGISTRY_DEPLOYMENT.md).
 
-Open the **History and feedback** tab and select **Load or refresh prediction history** to view recent stored predictions, select an unlabeled prediction, and submit its actual condition and feedback source. The quality table groups labeled outcomes by model version and source. [Prediction feedback and quality](PREDICTION_FEEDBACK.md).
+Open **Prediction History**, choose **Needs an outcome**, and select a row to record the actual condition and feedback source. [Prediction feedback and quality](PREDICTION_FEEDBACK.md)
 
 ## Run in Codespaces
 
@@ -54,8 +105,10 @@ Open port **8501** from the Codespaces **Ports** tab and keep its visibility pri
 
 ## Recover from errors
 
-- **API unavailable.** Check the FastAPI terminal for startup errors, or confirm the API URL uses the correct host and port. Select **Refresh API status** once the API is running.
+- **API unavailable.** Check the FastAPI terminal for startup errors, or confirm the API URL uses the correct host and port. Select **Refresh** once the API is running.
 - **Anomaly result unavailable.** The failure prediction still works. Prepare the detector and restart the API. [Detector artifact](INFERENCE_API.md#anomaly-detector-artifact)
 - **Explanation unavailable.** The API withheld an explanation that did not reproduce the score. The prediction remains valid.
+- **Drift unavailable.** The detector run has no drift reference. Run `python -m src.prepare_detector` with the benchmark CSV and restart the API. In Docker Compose, run `docker compose run --rm prepare-model` and recreate the API.
 - **Readings rejected.** Update the fields listed in the error and submit again.
+- **Registry unavailable.** Predictions still work because the model is already loaded. Check that the API can read its MLflow store, then select **Refresh**.
 - **Request timed out.** Retry the request after checking API readiness.

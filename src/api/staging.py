@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
+from src import __version__
 from src.api.analysis import explain
 from src.api.schemas import (
     EXPLANATION_UNAVAILABLE, Explanation, HealthResponse, ModelAnalysis, PredictionRequest, PredictionResponse,
@@ -70,7 +71,8 @@ def create_app(*, production: bool = False) -> FastAPI:
         app.state.identity = production_identity(selection) if production else staging_identity(selection)
         yield
 
-    app = FastAPI(title="MachineGuard AI Production" if production else "MachineGuard AI Staging", lifespan=lifespan)
+    title = "MachineGuard AI Production" if production else "MachineGuard AI Staging"
+    app = FastAPI(title=title, version=__version__, lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, error: RequestValidationError):

@@ -1,6 +1,9 @@
 import json
 
 import pytest
+
+pytest.importorskip("mlflow")
+
 from mlflow import MlflowClient
 
 from src import evaluate_canary, verify_canary_rollout

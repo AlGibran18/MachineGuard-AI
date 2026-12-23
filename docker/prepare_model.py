@@ -19,7 +19,9 @@ from src.data.ai4i import DEFAULT_DATA_PATH
 from src.data.restore_ai4i import restore_ai4i
 from src.models.artifacts import load_serving_artifact
 from src.models.deployment import ModelSelection, resolve_champion, verify_registry_binding
-from src.prepare_detector import create_detector, existing_detector
+from src.prepare_detector import (
+    create_detector, drift_reference_recorded, existing_detector, prepare_drift_reference,
+)
 from src.source_revision import source_revision
 from src.track_experiment import tracking_uri
 
@@ -75,6 +77,9 @@ def ensure_detector() -> None:
         if reference is None:
             with benchmark_dataset() as dataset:
                 reference = create_detector(dataset, STORE, WORKSPACE)
+        if not drift_reference_recorded(STORE, reference):
+            with benchmark_dataset() as dataset:
+                prepare_drift_reference(STORE, reference, dataset)
         print(f"Anomaly detector version {reference.version} is ready", file=sys.stderr)
     except (OSError, ValueError, BadZipFile, sqlite3.Error, subprocess.CalledProcessError, MlflowException) as error:
         print(f"Anomaly detection stays unavailable until a detector is prepared. {error}", file=sys.stderr)

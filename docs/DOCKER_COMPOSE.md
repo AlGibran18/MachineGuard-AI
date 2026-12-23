@@ -15,7 +15,7 @@ docker compose up --wait
 
 The preparation command uses the original AI4I CSV from `data/raw/ai4i2020.csv` when present. Otherwise, it downloads the UCI archive. It checks the dataset SHA-256, trains the fixed XGBoost benchmark, and selects the run only after MLflow prediction verification succeeds. It also prepares the [anomaly detector](INFERENCE_API.md#anomaly-detector-artifact), or reuses the verified one in the volume. A detector failure is reported and leaves the classifier deployment available. The checkout is mounted read-only during preparation. The API keeps the model and tracking database in the `model-state` volume, with the same `/state/mlruns` path in both containers. [Dataset handling](../data/README.md)
 
-Open [the dashboard on port 8501](http://127.0.0.1:8501) and click **Analyze readings**. The page shows the failure risk, anomaly check, feature contributions, and model identity. Set `MACHINEGUARD_DASHBOARD_PORT` before startup to use another host port.
+Open [the dashboard on port 8501](http://127.0.0.1:8501), select **Predictive Analysis**, and click **Run analysis**. The page shows the failure score, anomaly score, feature contributions, and model identity. Set `MACHINEGUARD_DASHBOARD_PORT` before startup to use another host port.
 
 In a Codespace where `docker info` succeeds, open the dashboard port from the **Ports** tab with private visibility. The project also documents running FastAPI and Streamlit directly in the Codespace Python environment. [Codespaces dashboard guide](DASHBOARD.md#run-in-codespaces)
 

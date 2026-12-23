@@ -4,19 +4,15 @@ import altair as alt
 import pandas as pd
 
 from src.api.schemas import Explanation
-from src.dashboard.client import FIELD_LABELS
+from src.dashboard.client import FIELD_LABELS, UNITS
 
 
-UNITS = {
-    "air_temperature_k": "K", "process_temperature_k": "K", "rotational_speed_rpm": "rpm",
-    "torque_nm": "Nm", "tool_wear_min": "min",
-}
 METHODS = {
     "exact_tree_shap": "Exact TreeSHAP on the XGBoost model",
     "linear_log_odds": "Coefficient contributions of the Logistic Regression model",
 }
 RAISES, LOWERS, NEUTRAL = "Raises the score", "Lowers the score", "No effect"
-COLORS = {RAISES: "#e34948", LOWERS: "#2a78d6"}
+COLORS = {RAISES: "#D64545", LOWERS: "#0B8FA3"}
 
 
 def contribution_table(explanation: Explanation) -> pd.DataFrame:
@@ -42,9 +38,9 @@ def contribution_chart(table: pd.DataFrame) -> alt.LayerChart:
         tooltip=[alt.Tooltip("Input:N"), alt.Tooltip("Reading:N"),
                  alt.Tooltip("contribution:Q", title="Contribution", format="+.4f"), alt.Tooltip("Effect:N")],
     )
-    bars = base.mark_bar(size=16, cornerRadiusEnd=4).encode(color=alt.Color(
+    bars = base.mark_bar(size=15, cornerRadiusEnd=4).encode(color=alt.Color(
         "Effect:N", title=None, scale=alt.Scale(domain=list(COLORS), range=list(COLORS.values())),
-        legend=alt.Legend(orient="top", direction="vertical"),
+        legend=alt.Legend(orient="top"),
     ))
     zero = alt.Chart(pd.DataFrame({"zero": [0.0]})).mark_rule(color="#5B6F76").encode(x="zero:Q")
     labels = [
@@ -52,4 +48,18 @@ def contribution_chart(table: pd.DataFrame) -> alt.LayerChart:
             text=alt.Text("contribution:Q", format="+.2f"))
         for condition, align, offset in (("datum.contribution >= 0", "left", 5), ("datum.contribution < 0", "right", -5))
     ]
-    return alt.layer(bars, zero, *labels).properties(height=alt.Step(34))
+    return alt.layer(bars, zero, *labels).properties(height=alt.Step(27))
+
+
+def leading_contributions(explanation: Explanation, count: int = 3) -> str:
+    """Name the readings with the largest effects and their share of all absolute contributions."""
+    total = sum(abs(item.contribution) for item in explanation.contributions)
+    leading = [item for item in explanation.contributions[:count] if item.contribution]
+    if not leading:
+        return "No reading moved the score away from the base value."
+    effects = "; ".join(
+        f"**{FIELD_LABELS.get(item.feature, item.feature)}** ({item.value} {UNITS.get(item.feature, '')}".rstrip()
+        + f") {'raises' if item.contribution > 0 else 'lowers'} it by {abs(item.contribution):.2f}" for item in leading
+    )
+    share = sum(abs(item.contribution) for item in leading) / total
+    return f"Largest effects on the score: {effects}. Together they make up {share:.0%} of all contributions (log-odds)."

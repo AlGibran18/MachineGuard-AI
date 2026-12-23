@@ -20,6 +20,7 @@ from src.anomaly.isolation_forest import (
 from src.data.ai4i import BENCHMARK_DVC_MD5, BENCHMARK_SHA256, DEFAULT_DATA_PATH
 from src.data.validation import load_dataset
 from src.features.preprocessing import DataSplits, split_dataset
+from src.monitoring.live_drift import REFERENCE_TAG, record_drift_reference
 from src.track_experiment import source_tags, tracking_uri
 
 
@@ -31,6 +32,23 @@ def existing_detector(store: Path) -> ReferenceDetector | None:
     except (OSError, ValueError, KeyError, TypeError, MlflowException) as error:
         print(f"No reusable anomaly detector. {error}", file=sys.stderr)
         return None
+
+
+def drift_reference_recorded(store: Path, reference: ReferenceDetector) -> bool:
+    run = MlflowClient(tracking_uri=tracking_uri(store)).get_run(reference.run_id)
+    return REFERENCE_TAG in run.data.tags
+
+
+def prepare_drift_reference(store: Path, reference: ReferenceDetector, data_path: Path) -> None:
+    """Add the drift reference to a detector run. A missing dataset does not make the detector unusable."""
+    try:
+        data, dataset_sha256 = load_dataset(data_path)
+        if dataset_sha256 != BENCHMARK_SHA256:
+            raise ValueError("The CSV SHA-256 differs from the original benchmark.")
+        client = MlflowClient(tracking_uri=tracking_uri(store))
+        record_drift_reference(client, reference.run_id, split_dataset(data).train.X)
+    except (OSError, ValueError, MlflowException) as error:
+        print(f"Drift monitoring stays unavailable. {error}", file=sys.stderr)
 
 
 def fit_benchmark_detector(splits: DataSplits) -> AnomalyDetector:
@@ -66,6 +84,8 @@ def main() -> None:
     try:
         existing = existing_detector(args.store)
         reference = existing or create_detector(args.data, args.store, args.repository)
+        if not drift_reference_recorded(args.store, reference):
+            prepare_drift_reference(args.store, reference, args.data)
     except (OSError, ValueError, sqlite3.Error, subprocess.CalledProcessError, MlflowException) as error:
         parser.error(str(error))
     print(json.dumps({
