@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Rewrite the README around the problem, results, design decisions, and limitations.
+- Move the experiment commands and repository structure to the development guide.
+
 ## 1.0.0
 
 The first complete release of MachineGuard AI, a predictive maintenance benchmark with a reproducible path from experiments to controlled model serving.

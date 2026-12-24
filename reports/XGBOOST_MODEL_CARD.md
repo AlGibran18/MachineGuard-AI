@@ -65,7 +65,7 @@ AI4I has no anomaly labels, so this result does not measure detection quality. [
 
 ## Reproduce
 
-Use the [original CSV](../data/README.md) and the [locked Python environment](../README.md#getting-started). Run from the repository root.
+Use the [original CSV](../data/README.md) and the [locked Python environment](../docs/DEVELOPMENT.md#set-up-the-environment). Run from the repository root.
 
 ```bash
 python -m src.evaluate_final
