@@ -57,7 +57,8 @@ def contribution_chart(table: pd.DataFrame) -> alt.LayerChart:
     )
     bars = base.mark_bar(size=15, cornerRadiusEnd=4).encode(color=alt.Color(
         "Effect:N", title=None, scale=alt.Scale(domain=list(COLORS), range=list(COLORS.values())),
-        legend=alt.Legend(orient="top"),
+        # The first word is enough beside the axis title, and the full phrase does not fit on a phone.
+        legend=alt.Legend(orient="top", labelExpr="split(datum.label, ' ')[0]"),
     ))
     zero = alt.Chart(pd.DataFrame({"zero": [0.0]})).mark_rule(color="#5B6F76").encode(x="zero:Q")
     labels = [
