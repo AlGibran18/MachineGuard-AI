@@ -12,12 +12,12 @@ from uuid import uuid4
 
 from canary_rollout import RolloutJournal
 from run_demo import MODEL_HEALTH_CHECK, image_revision, output, project_context
-from run_staging import CHECK_API, check_response, prepare_release, read_history
+from run_staging import CHECK_API, check_response, prepare_release, probe_api, read_history
 
 
 CHAMPION_HEALTH = "import json; from urllib.request import urlopen; print(json.dumps(json.load(urlopen('http://api:8000/health', timeout=10))))"
 CANARY_HEALTH = "import json; from urllib.request import urlopen; print(json.dumps(json.load(urlopen('http://127.0.0.1:8002/health', timeout=10))))"
-PRODUCTION_CHECK = CHECK_API.replace("127.0.0.1:8001", "127.0.0.1:8003")
+PRODUCTION_CHECK = CHECK_API.replace("staging-api:8001", "production-api:8003")
 TRAFFIC_STEPS = {10: 25, 25: 50}
 REQUEST_ID = r"[A-Za-z0-9._:-]{1,128}"
 LAUNCH_ERRORS = (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, sqlite3.Error)
@@ -39,8 +39,7 @@ def prepare_config(compose: tuple[str, ...], recorded: dict, source: str, percen
     if not 0 <= percentage <= 100:
         raise ValueError("Canary percentage must be between 0 and 100.")
     prepared, env, compose, _ = prepare_release(compose, recorded["image"], source, allow_demo, recorded)
-    actual = json.loads(output(*compose, "exec", "-T", "staging-api", "python", "-c", CHECK_API,
-                               json.dumps(prepared["probe"]), env=env))
+    actual = probe_api(compose, CHECK_API, prepared["probe"], env)
     check_response(prepared, actual)
     primary = json.loads(output(*compose, "exec", "-T", "staging-api", "python", "-c", CHAMPION_HEALTH, env=env))
     config = configuration(prepared, primary, percentage, allow_demo)
@@ -164,8 +163,7 @@ def launch_production(compose: tuple[str, ...], env: dict, source: str, allow_de
                 "MACHINEGUARD_PRODUCTION_SELECTION": json.dumps(selection, separators=(",", ":"))})
     subprocess.run((*compose, "up", "--no-deps", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "180", "production-api"),
                    check=True, env=env, stdout=sys.stderr)
-    actual = json.loads(output(*compose, "exec", "-T", "production-api", "python", "-c", PRODUCTION_CHECK,
-                               json.dumps(prepared["probe"]), env=env))
+    actual = probe_api(compose, PRODUCTION_CHECK, prepared["probe"], env)
     check_response(prepared, actual)
     config = {**selection["configuration"], "percentage": 100, "promotion_id": selection["promotion_id"]}
     return launch_config(compose, env, config)

@@ -9,6 +9,8 @@ from time import monotonic, sleep
 
 import httpx
 
+from src.access_keys import client_headers
+
 
 BASE = "http://127.0.0.1:8002"
 PROBE = {"machine_type": "L", "air_temperature_k": 300.0, "process_temperature_k": 310.0,
@@ -49,7 +51,7 @@ def analyze(client: httpx.Client, request_id: str, served: str) -> dict:
 
 
 def main(mode: str) -> None:
-    with httpx.Client(base_url=BASE, timeout=20, trust_env=False) as client:
+    with httpx.Client(base_url=BASE, headers=client_headers(), timeout=20, trust_env=False) as client:
         if mode == "traffic":
             health = client.get("/health").raise_for_status().json()
             assert health["configured_percentage"] == 10 and health["challenger_enabled"]

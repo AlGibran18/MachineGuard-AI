@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from mlflow import MlflowClient
 from prometheus_client.parser import text_string_to_metric_families
 
+from src.access_keys import create_key
 from src.api.app import create_app
 from src.api.schemas import PredictionRequest
 from src.data.ai4i import BENCHMARK_SHA256
@@ -304,3 +305,30 @@ def test_registry_deployment_pins_version_and_gate_evidence(configured_model, mo
     tracking.log_dict(run_id, {**report, "decision": "rejected"}, evidence)
     with pytest.raises(RuntimeError, match="eligible gate evidence"), TestClient(create_app()):
         pytest.fail("A registry deployment must reject altered gate evidence.")
+
+
+def test_keys_protect_every_route_and_rejections_are_counted(configured_model, tmp_path, monkeypatch):
+    keys_file = tmp_path / "keys.json"
+    viewer = {"X-API-Key": create_key(keys_file, "reader", "viewer")}
+    operator = {"X-API-Key": create_key(keys_file, "writer", "operator")}
+    monkeypatch.setenv("MACHINEGUARD_API_KEYS_FILE", str(keys_file))
+    app = create_app()
+    with TestClient(app) as client:
+        for path, operations in app.openapi()["paths"].items():
+            for method in operations:
+                response = client.request(method, path.replace("{version}", "1").replace("{prediction_id}", "a" * 32))
+                assert response.status_code == (200 if path == "/health" else 401), (method, path)
+                if method == "post":
+                    url = path.replace("{prediction_id}", "a" * 32)
+                    assert client.post(url, json=EXAMPLE, headers=viewer).status_code == 403, path
+        for path in ("/docs", "/openapi.json"):
+            assert client.get(path).status_code == 401
+        assert client.post("/predict", json=EXAMPLE, headers=operator).status_code == 200
+        assert client.post("/predict", content=b" " * 20_000, headers=operator).status_code == 413
+        assert client.get("/predictions", headers=viewer).json()["total"] == 1
+        metrics = client.get("/metrics").text
+    assert 'machineguard_http_rejections_total{reason="forbidden"} 5.0' in metrics
+    assert 'machineguard_http_rejections_total{reason="too_large"} 1.0' in metrics
+    # Rejected requests must not change the request counts behind the server error alert.
+    assert 'machineguard_http_requests_total{route="/predict",status="200"} 1.0' in metrics
+    assert 'route="/predict",status="401"' not in metrics

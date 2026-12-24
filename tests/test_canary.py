@@ -10,6 +10,7 @@ pytest.importorskip("mlflow")
 
 from fastapi.testclient import TestClient
 
+from src.access_keys import create_key
 from src.api.canary import CanaryConfig, FinalCanaryConfig, assigned_route, create_app
 
 
@@ -273,3 +274,48 @@ def test_analysis_rejects_a_challenger_identity_mismatch():
         result = api.post("/analyze", json=PAYLOAD, headers={"X-Request-ID": request_for("challenger")}).json()
         assert result["prediction"]["fallback_reason"] == "challenger_identity_mismatch"
         assert result["explanation"]["model_family"] == MODEL_FAMILIES["champion"]
+
+
+@pytest.mark.parametrize("route", ["champion", "challenger"])
+@pytest.mark.parametrize(("status", "expected"), [(429, 429), (401, 503), (403, 503)])
+def test_busy_backends_and_rejected_keys_keep_the_rollout(route, status, expected):
+    backends, answers = Backends(), [status]
+
+    def transport(request):
+        if request.method == "POST" and answers:
+            return httpx.Response(answers.pop(), headers={"Retry-After": "7"}, json={})
+        return backends(request)
+
+    with TestClient(create_app(config(), httpx.MockTransport(transport))) as api:
+        headers = {"X-Request-ID": request_for(route)}
+        response = api.post("/predict", json=PAYLOAD, headers=headers)
+        assert response.status_code == expected and response.headers.get("Retry-After") == ("7" if status == 429 else None)
+        assert api.get("/health").json()["challenger_enabled"] is True
+        assert api.post("/predict", json=PAYLOAD, headers=headers).json()["served_route"] == route
+
+
+def test_gateway_checks_its_clients_and_uses_its_own_key(tmp_path, monkeypatch):
+    keys_file, gateway_key = tmp_path / "keys.json", tmp_path / "canary"
+    user = {"X-API-Key": create_key(keys_file, "user", "operator")}
+    monkeypatch.setenv("MACHINEGUARD_API_KEYS_FILE", str(keys_file))
+    monkeypatch.setenv("MACHINEGUARD_API_KEY_FILE", str(gateway_key))
+    backends, sent = Backends(), []
+
+    def transport(request):
+        if request.method == "POST":
+            sent.append(request.headers["X-API-Key"])
+        return backends(request)
+
+    with pytest.raises(FileNotFoundError), TestClient(create_app(config(), httpx.MockTransport(transport))):
+        pass
+    gateway_key.write_text("mg_first-gateway-key-0000")
+    with TestClient(create_app(config(), httpx.MockTransport(transport))) as api:
+        assert api.post("/predict", json=PAYLOAD).status_code == 401 and not sent
+        assert api.post("/predict", json=PAYLOAD, headers=user).status_code == 200
+        gateway_key.write_text("mg_second-gateway-key-0000")
+        assert api.post("/analyze", json=PAYLOAD, headers=user).json()["anomaly"] == ANOMALY
+        gateway_key.unlink()
+        assert api.post("/predict", json=PAYLOAD, headers=user).status_code == 503
+        assert api.get("/health").json()["challenger_enabled"] is True
+        assert 'machineguard_http_rejections_total{reason="invalid_key"} 1.0' in api.get("/metrics").text
+    assert sent == ["mg_first-gateway-key-0000", "mg_second-gateway-key-0000", "mg_second-gateway-key-0000"]

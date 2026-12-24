@@ -9,6 +9,7 @@ import httpx
 from prometheus_client.parser import text_string_to_metric_families
 
 from smoke import BENCHMARK_THRESHOLD, SAMPLE_READING
+from src.access_keys import client_headers
 
 
 # This AI4I validation row defines the frozen threshold, so its score must equal it and raise an alert.
@@ -102,7 +103,7 @@ def verify_grafana(
 def main() -> None:
     grafana_url = os.environ.get("MACHINEGUARD_GRAFANA_URL")
     with (
-        httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10) as api,
+        httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], headers=client_headers(), timeout=10) as api,
         httpx.Client(base_url="http://prometheus:9090", timeout=5) as prometheus,
     ):
         before = prediction_samples(api.get("/metrics").raise_for_status().text)

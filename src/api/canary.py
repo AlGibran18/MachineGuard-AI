@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -20,10 +21,13 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, G
 from pydantic import BaseModel, ConfigDict, Field
 
 from src import __version__
+from src.access_keys import client_headers
+from src.api.metrics import rejection_counter
 from src.api.schemas import (
     DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, AnalysisResponse, AnomalyResponse, Explanation, FeedbackRequest,
     HealthResponse, PredictionRequest, PredictionResponse,
 )
+from src.api.security import AccessPolicy, SecurityMiddleware
 from src.models.margins import matches_score, reconstructs_margin
 from src.monitoring.canary_feedback import CanaryFeedbackStore
 from src.monitoring.feedback import FeedbackConflict, PredictionNotFound
@@ -33,8 +37,11 @@ BACKENDS = ("champion", "challenger")
 FALLBACK_REASONS = ("champion_unverified", "challenger_unavailable", "challenger_identity_mismatch")
 REQUEST_ID = r"[A-Za-z0-9._:-]{1,128}"
 RUN_ID = r"^[a-f0-9]{32}$"
+NO_BACKEND_ACCESS = "The canary gateway has no valid access to the prediction service."
 VERSION = r"^[1-9][0-9]*$"
 RequestIdHeader = Annotated[str | None, Header(alias="X-Request-ID", pattern=REQUEST_ID)]
+
+logger = logging.getLogger("uvicorn.error")
 
 
 class ChampionIdentity(BaseModel):
@@ -111,6 +118,7 @@ class CanaryMetrics:
         self.errors = Counter("machineguard_canary_prediction_errors_total", "Predictions that could not be served.", registry=self.registry)
         self.weight = Gauge("machineguard_canary_challenger_weight_percent", "Configured Challenger routing percentage.", registry=self.registry)
         self.enabled = Gauge("machineguard_canary_challenger_enabled", "Whether Challenger routing is enabled.", registry=self.registry)
+        self.rejections = rejection_counter(self.registry)
         self.weight.set(percentage)
         self.enabled.set(int(percentage > 0))
         for route in BACKENDS:
@@ -143,6 +151,24 @@ class CanaryRouter:
         self.disabled_reason = None
         self.lock = Lock()
 
+    def post(self, backend: str, operation: str, payload: PredictionRequest) -> httpx.Response:
+        """Send readings with the current gateway key. The key file is read again after a rotation."""
+        try:
+            headers = client_headers()
+        except (OSError, ValueError) as error:
+            logger.error("The gateway key could not be read (%s).", type(error).__name__)
+            raise HTTPException(status_code=503, detail=NO_BACKEND_ACCESS) from error
+        response = self.client.post(f"{self.urls[backend]}/{operation}", json=payload.model_dump(), headers=headers)
+        # A busy backend or a wrong key says nothing about the model, so neither may end the rollout.
+        if response.status_code == 429:
+            wait = response.headers.get("Retry-After", "1")
+            raise HTTPException(status_code=429, detail="The prediction service is busy. Try again later.",
+                                headers={"Retry-After": wait})
+        if response.status_code in (401, 403):
+            logger.error("The %s backend rejected the gateway key with HTTP %s.", backend, response.status_code)
+            raise HTTPException(status_code=503, detail=NO_BACKEND_ACCESS)
+        return response
+
     def call(self, backend: str, operation: str, payload: PredictionRequest | None = None, *, pinned: bool = False) -> dict:
         return self.exchange(backend, operation, payload, pinned=pinned)[0]
 
@@ -151,8 +177,8 @@ class CanaryRouter:
         """Return the verified health or prediction result with the full backend response."""
         start, outcome = perf_counter(), "error"
         try:
-            url = f"{self.urls[backend]}/{operation}"
-            response = self.client.get(url) if payload is None else self.client.post(url, json=payload.model_dump())
+            response = (self.client.get(f"{self.urls[backend]}/{operation}") if payload is None
+                        else self.post(backend, operation, payload))
             response.raise_for_status()
             document = response.json()
             body = document.get("prediction") if operation == "analyze" and isinstance(document, dict) else document
@@ -242,12 +268,12 @@ class CanaryRouter:
         """Score the benchmark reference detector. A failure here never changes model routing."""
         start, outcome = perf_counter(), "error"
         try:
-            response = self.client.post(f"{self.urls['champion']}/detect-anomaly", json=payload.model_dump())
+            response = self.post("champion", "detect-anomaly", payload)
             response.raise_for_status()
             result = AnomalyResponse.model_validate(response.json(), strict=True)
             outcome = "success"
             return result
-        except (httpx.HTTPError, ValueError, TypeError):
+        except (httpx.HTTPError, HTTPException, ValueError, TypeError):
             return None
         finally:
             self.metrics.calls.labels("champion", "detect-anomaly", outcome).inc()
@@ -302,6 +328,8 @@ class CanaryRouter:
 def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTransport | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.security = AccessPolicy.from_environment()
+        client_headers()
         if config is None:
             raw = json.loads(os.environ["MACHINEGUARD_CANARY_CONFIG"])
             schema = FinalCanaryConfig if "promotion_id" in raw else CanaryConfig
@@ -324,6 +352,10 @@ def create_app(config: CanaryConfig | None = None, transport: httpx.BaseTranspor
             yield
 
     app = FastAPI(title="MachineGuard AI Canary", version=__version__, lifespan=lifespan)
+    app.add_middleware(
+        SecurityMiddleware,
+        on_reject=lambda scope, reason: scope["app"].state.router.metrics.rejections.labels(reason).inc(),
+    )
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, error: RequestValidationError):

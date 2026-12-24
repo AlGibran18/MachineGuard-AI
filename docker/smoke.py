@@ -8,6 +8,8 @@ from pathlib import Path
 import httpx
 from streamlit.testing.v1 import AppTest
 
+from src.access_keys import client_headers
+
 
 BENCHMARK_THRESHOLD = 0.16947101056575775
 SAMPLE_READING = {
@@ -23,7 +25,7 @@ def badges(app: AppTest) -> list[str]:
 
 
 def main() -> None:
-    with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10.0) as client:
+    with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], headers=client_headers(), timeout=10.0) as client:
         health = client.get("/health").raise_for_status().json()
         analysis = client.post("/analyze", json=SAMPLE_READING).raise_for_status().json()
         detail = client.get(f"/predictions/{analysis['prediction']['prediction_id']}").raise_for_status().json()

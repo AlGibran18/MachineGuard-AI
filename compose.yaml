@@ -18,6 +18,22 @@ services:
       - .:/workspace:ro
       - model-state:/state
 
+  # Creates, lists, and revokes keys. The APIs read only the digests in the api-keys volume.
+  access-keys:
+    <<: *hardened
+    image: *demo-image
+    pull_policy: never
+    profiles: [setup]
+    entrypoint: [python, -m, src.access_keys]
+    command: [list]
+    environment:
+      MACHINEGUARD_API_KEYS_FILE: /access/api/keys.json
+      MACHINEGUARD_CLIENT_KEYS_DIR: /access/clients
+      MACHINEGUARD_API_KEY_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/clients/canary}"
+    volumes:
+      - api-keys:/access/api
+      - client-keys:/access/clients
+
   api:
     <<: *hardened
     image: *demo-image
@@ -32,9 +48,12 @@ services:
       MACHINEGUARD_GATE_EVIDENCE: "${MACHINEGUARD_DEMO_GATE_EVIDENCE:-}"
       MACHINEGUARD_MODEL_SELECTION_PATH: /state/run-id
       MACHINEGUARD_PREDICTION_DB: /state/predictions.sqlite3
+      MACHINEGUARD_API_KEYS_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/api/keys.json}"
+      MACHINEGUARD_REQUESTS_PER_MINUTE: "${MACHINEGUARD_REQUESTS_PER_MINUTE:-600}"
     command: [python, -m, uvicorn, src.api.app:app, --host, 0.0.0.0, --port, "8000"]
     volumes:
       - model-state:/state
+      - api-keys:/access/api:ro
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
       interval: 5s
@@ -48,11 +67,14 @@ services:
     pull_policy: never
     environment:
       MACHINEGUARD_API_URL: http://api:8000
+      MACHINEGUARD_API_KEY_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/clients/dashboard}"
       MACHINEGUARD_STAGING_URL: http://staging-api:8001
       MACHINEGUARD_CANARY_URL: http://canary-api:8002
       MACHINEGUARD_PRODUCTION_URL: http://production-api:8003
       MACHINEGUARD_PROMETHEUS_URL: http://prometheus:9090
     command: [python, -m, streamlit, run, src/dashboard/app.py, --server.headless, "true", --server.address, "0.0.0.0", --server.port, "8501", --browser.gatherUsageStats, "false"]
+    volumes:
+      - client-keys:/access/clients:ro
     depends_on:
       api:
         condition: service_healthy
@@ -77,10 +99,13 @@ services:
       MACHINEGUARD_STAGING_STORE: /state/mlruns
       MACHINEGUARD_STAGING_SNAPSHOTS: /state/feedback/snapshots
       MACHINEGUARD_STAGING_DATA: /workspace/data/raw/ai4i2020.csv
+      MACHINEGUARD_API_KEYS_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/api/keys.json}"
+      MACHINEGUARD_REQUESTS_PER_MINUTE: "${MACHINEGUARD_REQUESTS_PER_MINUTE:-600}"
     command: [python, -m, uvicorn, src.api.staging:app, --host, 0.0.0.0, --port, "8001"]
     volumes:
       - .:/workspace:ro
       - model-state:/state
+      - api-keys:/access/api:ro
     ports:
       - "127.0.0.1:${MACHINEGUARD_STAGING_PORT:-8001}:8001"
     healthcheck:
@@ -98,9 +123,14 @@ services:
     environment:
       MACHINEGUARD_CANARY_CONFIG: "${MACHINEGUARD_CANARY_CONFIG:-}"
       MACHINEGUARD_CANARY_DB: /state/canary/events.sqlite3
+      MACHINEGUARD_API_KEY_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/clients/canary}"
+      MACHINEGUARD_API_KEYS_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/api/keys.json}"
+      MACHINEGUARD_REQUESTS_PER_MINUTE: "${MACHINEGUARD_REQUESTS_PER_MINUTE:-600}"
     command: [python, -m, uvicorn, src.api.canary:app, --host, 0.0.0.0, --port, "8002"]
     volumes:
       - model-state:/state
+      - api-keys:/access/api:ro
+      - client-keys:/access/clients:ro
     ports:
       - "127.0.0.1:${MACHINEGUARD_CANARY_PORT:-8002}:8002"
     healthcheck:
@@ -122,10 +152,13 @@ services:
       MACHINEGUARD_STAGING_STORE: /state/mlruns
       MACHINEGUARD_STAGING_SNAPSHOTS: /state/feedback/snapshots
       MACHINEGUARD_STAGING_DATA: /workspace/data/raw/ai4i2020.csv
+      MACHINEGUARD_API_KEYS_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/api/keys.json}"
+      MACHINEGUARD_REQUESTS_PER_MINUTE: "${MACHINEGUARD_REQUESTS_PER_MINUTE:-600}"
     command: [python, -m, uvicorn, src.api.production:app, --host, 0.0.0.0, --port, "8003"]
     volumes:
       - .:/workspace:ro
       - model-state:/state
+      - api-keys:/access/api:ro
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8003/health', timeout=10).close()"]
       interval: 5s
@@ -219,5 +252,7 @@ services:
 
 volumes:
   model-state:
+  api-keys:
+  client-keys:
   prometheus-data:
   alertmanager-data:
