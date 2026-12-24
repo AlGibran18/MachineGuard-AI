@@ -2,7 +2,7 @@
 
 This experiment tests whether three physical quantities improve the fixed XGBoost classifier. They do. With the same limit of 14 false alarms on validation, the candidate detects 43 of 51 recorded failures and the version 1.0 model detects 38.
 
-The experiment does not change the served model, and it does not score the test split.
+The candidate is now the served model. The experiment itself never scores the test split. The [model card](XGBOOST_MODEL_CARD.md#final-test-results) reports the test result.
 
 ## Features
 
@@ -68,11 +68,11 @@ The published rules are a stronger detector than the model on this dataset. On v
 
 A lower Brier score means that scores are closer to the observed outcomes. A separate check with Platt scaling and isotonic regression changed the candidate's validation score by less than 0.0002. The candidate therefore needs no calibration step, which keeps its explanations exact.
 
-## Status and limits
+## Adoption and limits
 
-- The candidate has a higher validation AP and more detected failures than version 1.0, with 17 false alarms against the budget of 20. These are the metric conditions of the [promotion gate](../docs/MODEL_REGISTRY.md). It has not been registered or run through the gate.
+- The candidate passed the [promotion gate](../docs/MODEL_REGISTRY.md) against a version 1.0 champion in an isolated registry. It has a higher validation AP, more detected failures, and 17 false alarms against the budget of 20. A rollback restored the version 1.0 model, its threshold, and its explanations. A second promotion also succeeded.
 - Validation has now been used for several model comparisons, so its results are optimistic.
-- The test split was already scored for version 1.0. A later test result for this candidate must state that it is a second use.
+- The test split was already scored for version 1.0, so the candidate's test result is a second use of that split.
 - The data is synthetic. The result does not describe real equipment.
 
 ## Reproduce

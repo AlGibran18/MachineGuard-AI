@@ -46,6 +46,20 @@ The Logistic Regression reference is expected to fail the gate because its valid
 
 Use `python -m src.model_registry evaluate --version CANDIDATE_VERSION` to record the same quality-gate evidence while keeping the selected champion. The [automated retraining pipeline](AUTOMATED_RETRAINING.md) coordinates training, registration, evaluation, and optional explicit promotion.
 
+### Move from a version 1.0 champion
+
+A registry created with version 1.0 keeps its champion after an update. Record the current model as a candidate, register it, and promote it through the gate. In an isolated registry created with version 1.0, the candidate passed with a validation AP of 0.8442 against 0.7602, 45 detections against 38, and 17 false alarms.
+
+```bash
+python -m src.track_experiment --candidate xgboost
+python -m src.model_registry register --run-id CANDIDATE_RUN_ID
+python -m src.model_registry promote --version CANDIDATE_VERSION
+```
+
+The version 1.0 model remains registered, and `rollback` restores it with its own threshold and six-input explanations. The current API can serve that run directly. [Explicit-run API](INFERENCE_API.md)
+
+The Compose launcher is stricter. It deploys a registry champion only when the run was recorded under the source revision of the image. To serve the version 1.0 model with Compose, use the version 1.0 image and its commit. Bootstrap accepts only the current benchmark threshold, so a new registry starts with the current model.
+
 ### Roll back the champion
 
 ```bash

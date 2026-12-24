@@ -34,7 +34,7 @@ Send a JSON object to `POST /predict` with `Content-Type: application/json`. All
 | `torque_nm` | Nonnegative torque in newton-metres |
 | `tool_wear_min` | Nonnegative integer minutes of tool wear |
 
-This request uses a validation observation whose score falls exactly on the benchmark alert threshold.
+This request uses an AI4I validation observation.
 
 ```bash
 curl -sS http://127.0.0.1:8000/predict \
@@ -51,9 +51,9 @@ curl -sS http://127.0.0.1:8000/predict \
 
 ```json
 {
-  "failure_probability": 0.2691360414028168,
+  "failure_probability": 0.5952144265174866,
   "alert": true,
-  "decision_threshold": 0.2691360414028168,
+  "decision_threshold": 0.16947101056575775,
   "model_run_id": "RUN_ID",
   "prediction_id": "PREDICTION_ID",
   "predicted_at": "2026-01-01T00:00:00.000000+00:00"
@@ -91,14 +91,14 @@ curl -sS http://127.0.0.1:8000/analyze \
   }'
 ```
 
-This is the reference response with identifiers replaced and the last four contributions omitted.
+This is the reference response with identifiers replaced and the last seven contributions omitted.
 
 ```json
 {
   "prediction": {
-    "failure_probability": 0.2691360414028168,
+    "failure_probability": 0.5952144265174866,
     "alert": true,
-    "decision_threshold": 0.2691360414028168,
+    "decision_threshold": 0.16947101056575775,
     "model_run_id": "RUN_ID",
     "prediction_id": "PREDICTION_ID",
     "predicted_at": "2026-01-01T00:00:00.000000+00:00"
@@ -106,21 +106,24 @@ This is the reference response with identifiers replaced and the last four contr
   "explanation": {
     "method": "exact_tree_shap",
     "model_family": "xgboost",
-    "base_margin": -3.4065465927124023,
-    "raw_margin": -0.9990103244781494,
+    "base_margin": -3.40352463722229,
+    "raw_margin": 0.3855641186237335,
     "contributions": [
-      {"feature": "air_temperature_k", "value": 303.4, "contribution": 2.1914000511169434},
-      {"feature": "rotational_speed_rpm", "value": 1353, "contribution": 1.7859514951705933}
+      {"feature": "temperature_difference_k", "value": 8.3, "contribution": 2.878847360610962},
+      {"feature": "rotational_speed_rpm", "value": 1353, "contribution": 2.2374203205108643}
     ],
     "encoded_contributions": {
-      "Type_H": 0.004034415818750858,
-      "Type_L": -0.1138739064335823,
-      "Type_M": -0.016694791615009308,
-      "Air temperature [K]": 2.1914000511169434,
-      "Process temperature [K]": -0.09580791741609573,
-      "Rotational speed [rpm]": 1.7859514951705933,
-      "Torque [Nm]": -1.1885504722595215,
-      "Tool wear [min]": -0.15892253816127777
+      "Type_H": 0.0024584054481238127,
+      "Type_L": -0.08254675567150116,
+      "Type_M": -0.09521043300628662,
+      "Air temperature [K]": 0.18945854902267456,
+      "Process temperature [K]": -0.002307317452505231,
+      "Rotational speed [rpm]": 2.2374203205108643,
+      "Torque [Nm]": -0.6967115998268127,
+      "Tool wear [min]": -0.27672702074050903,
+      "Mechanical power [W]": -0.34869328141212463,
+      "Temperature difference [K]": 2.878847360610962,
+      "Torque-wear load [min Nm]": -0.016899097710847855
     }
   },
   "anomaly": {
@@ -139,7 +142,7 @@ This is the reference response with identifiers replaced and the last four contr
 
 Contributions are in log-odds. `base_margin` plus all contributions equals `raw_margin`, and the logistic function converts `raw_margin` to `failure_probability`. A positive value raises the model output for this observation. It does not identify the physical cause of a failure.
 
-`contributions` lists the six inputs from the largest to the smallest absolute effect. The machine type value is the sum of its three one-hot columns, which appear separately in `encoded_contributions`.
+`contributions` lists the six inputs and the three features that the current XGBoost model calculates from them, from the largest to the smallest absolute effect. The calculated features are `mechanical_power_w`, `temperature_difference_k`, and `torque_wear_load_min_nm`. A version 1.0 or Logistic Regression model returns only the six inputs. The machine type value is the sum of its three one-hot columns, which appear separately in `encoded_contributions`.
 
 | `method` | Model | Calculation |
 | --- | --- | --- |
@@ -189,14 +192,14 @@ The gateway may serve two consecutive requests with different models. It therefo
 
 ## Verification
 
-The local HTTP smoke run replayed all 1,500 AI4I validation observations. Every probability and alert matched the saved pipeline, with a maximum absolute probability difference of 0.0. The service returned 52 alerts, including the example at the exact decision threshold. The automated tests also cover readiness, invalid input, and failed startup for an unverified run or missing or corrupt model files.
+The local HTTP smoke run replayed all 1,500 AI4I validation observations. Every probability and alert matched the saved pipeline, with a maximum absolute probability difference of 0.0. The service returned 62 alerts, including one observation whose score equals the decision threshold. The automated tests also cover readiness, invalid input, and failed startup for an unverified run or missing or corrupt model files.
 
 The same 1,500 observations were replayed through `/analyze` with eight parallel clients for both supported model families. Results were compared with the saved classifier and an independently fitted detector.
 
 | Check | XGBoost | Logistic Regression |
 | --- | ---: | ---: |
 | Maximum score difference | 0.0 | 3.6e-16 |
-| Maximum margin reconstruction error | 5.7e-06 | 1.8e-15 |
-| Maximum score error from the explained margin | 4.9e-08 | 5.6e-17 |
+| Maximum margin reconstruction error | 3.7e-06 | 1.8e-15 |
+| Maximum score error from the explained margin | 6.9e-08 | 5.6e-17 |
 | Maximum anomaly score difference | 0.0 | 0.0 |
 | Anomaly flags | 22 | 22 |

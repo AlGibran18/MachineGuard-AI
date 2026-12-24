@@ -51,9 +51,9 @@ python -m streamlit run src/dashboard/app.py --server.address 127.0.0.1 --server
 
 ## Four observations to try
 
-Open **Predictive Analysis**, enter these readings, and select **Run analysis**. The alert threshold is 26.91% for failure risk and 0.6251 for the anomaly score.
+Open **Predictive Analysis**, enter these readings, and select **Run analysis**. The alert threshold is 16.95% for failure risk and 0.6251 for the anomaly score.
 
-| Input | A. Typical | B. At the threshold | C. Worn tool | D. Unusual conditions |
+| Input | A. Typical | B. Poor cooling | C. Worn tool | D. Unusual conditions |
 | --- | ---: | ---: | ---: | ---: |
 | Product type | L | M | L | H |
 | Air temperature (K) | 298.1 | 303.4 | 300.0 | 298.5 |
@@ -62,16 +62,18 @@ Open **Predictive Analysis**, enter these readings, and select **Run analysis**.
 | Torque (Nm) | 42.8 | 44.1 | 58.0 | 5.0 |
 | Tool wear (min) | 0 | 192 | 220 | 20 |
 | **Expected result** | | | | |
-| Failure risk | 0.10% | 26.91% | 87.45% | 44.50% |
+| Failure risk | 0.09% | 59.52% | 93.31% | 72.76% |
 | Failure alert | No | Yes | Yes | Yes |
 | Anomaly score | 0.4642 | 0.5449 | 0.5052 | 0.6792 |
 | Anomaly flag | No | No | No | Yes |
-| Largest contribution | Torque, lowers risk | Air temperature, raises risk | Tool wear, raises risk | Torque, raises risk |
+| Largest contribution | Tool wear, lowers risk | Temperature difference, raises risk | Torque-wear load, raises risk | Mechanical power, raises risk |
 
 - **A** shows normal operation. Every large contribution lowers the score.
-- **B** is an AI4I validation row whose score equals the frozen threshold, so it raises an alert.
-- **C** has a high failure risk without an anomaly flag. The two checks answer different questions.
-- **D** exceeds both thresholds. Its speed and torque are far from the reference data.
+- **B** is an AI4I validation row. Its air and process temperatures differ by only 8.3 K, which leaves little cooling at a low speed.
+- **C** combines high torque with a worn tool. It has a high failure risk without an anomaly flag. The two checks answer different questions.
+- **D** exceeds both thresholds. Its speed and torque are far from the reference data, and its mechanical power is low.
+
+The model calculates temperature difference, mechanical power, and torque-wear load from the six readings. The explanation lists them beside the readings.
 
 Observations A, C, and D were chosen for this demo to show different outcomes. They do not measure model quality.
 

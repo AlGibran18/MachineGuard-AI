@@ -44,7 +44,7 @@ python -m src.verify_model_artifact --run-id RUN_ID
 | `model/validation_reference.json` | Validation row indices, original failure scores, and alert decisions. The verifier reconstructs the inputs from the verified CSV. |
 | `evidence/model_verification.json` | Row count, matching decision count, maximum absolute score difference, and the score tolerances. |
 
-The verifier checks the file digests and validation row order before loading the Skops artifact. Scores must match within `rtol=1e-6` and `atol=1e-8`. Every alert decision must match exactly at the frozen threshold of `0.2691360414028168`, with an alert raised when the score meets or exceeds the threshold. The benchmark reproduced all 1,500 validation scores with a maximum absolute difference of 0.0 and matched all 1,500 alert decisions.
+The verifier checks the file digests and validation row order before loading the Skops artifact. Scores must match within `rtol=1e-6` and `atol=1e-8`. Every alert decision must match exactly at the frozen threshold of `0.16947101056575775`, with an alert raised when the score meets or exceeds the threshold. The benchmark reproduced all 1,500 validation scores with a maximum absolute difference of 0.0 and matched all 1,500 alert decisions.
 
 The tracking command runs this verification in a separate Python process. If verification succeeds, MLflow records `model.verification=passed` and finishes the run. If verification fails, MLflow marks the run as failed. Runs recorded before Phase 5C need to be reproduced with the updated command to obtain a model artifact.
 
@@ -58,7 +58,7 @@ mlflow server --backend-store-uri sqlite:///mlruns/tracking.db --host 127.0.0.1 
 
 Open the [local tracking UI](http://127.0.0.1:5000), or open port 5000 from the Codespaces **Ports** panel with private visibility. Select the `MachineGuard AI / AI4I benchmark` experiment and match the run ID printed by the command. Inspect the metric prefixes and the `evidence` and `model` folders. Each execution creates its own run, so repeated runs can be compared in the same database.
 
-The expected reference is validation AP 0.7602 and final test AP 0.7510, with 37 test detections and 14 false alarms. The [model card](../reports/XGBOOST_MODEL_CARD.md#final-test-results) documents the benchmark's limits.
+The expected reference is validation AP 0.8442 and final test AP 0.8226, with 44 test detections and 11 false alarms. The [model card](../reports/XGBOOST_MODEL_CARD.md#final-test-results) documents the benchmark's limits.
 
 Use `python -m src.track_experiment --candidate logistic-regression` or `--candidate xgboost` to record validation-only challenger runs for [model registration and promotion](MODEL_REGISTRY.md). Candidate runs save verified artifacts and use the validation-selected threshold under the false-alarm budget.
 

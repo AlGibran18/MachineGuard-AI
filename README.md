@@ -13,7 +13,7 @@
 
 [Results](#results) · [How it works](#how-it-works) · [Quick start](#quick-start) · [Design decisions](#design-decisions) · [Limitations](#limitations) · [Documentation](#documentation)
 
-![Predictive Analysis page with a failure score of 87.45%, a normal anomaly score, and tool wear as the largest contribution](docs/images/dashboard.png)
+![Predictive Analysis page with a failure score of 93.31%, a normal anomaly score, and torque-wear load as the largest contribution](docs/images/dashboard.png)
 
 ## Problem and solution
 
@@ -29,27 +29,31 @@ One request to MachineGuard answers three questions:
 
 ## Results
 
-The test split has 1,500 observations with 51 recorded failures. It was scored after the model and threshold were fixed on the validation split.
+The test split has 1,500 observations with 51 recorded failures. Each model version was scored on it once, after its features and threshold were fixed.
 
-| Test metric | Result |
-| --- | ---: |
-| Average Precision | **0.7510** |
-| Failures detected | **37 of 51** |
-| False alarms | **14** |
-| Precision and recall | 72.55% each |
+| Test metric | Version 1.0 | Current model |
+| --- | ---: | ---: |
+| Average Precision | 0.7510 | **0.8226** |
+| Failures detected | 37 of 51 | **44 of 51** |
+| False alarms | 14 | **11** |
+| Precision | 72.55% | **80.00%** |
+| Recall | 72.55% | **86.27%** |
 
-**Main weakness:** the model misses 14 of the 51 failures. The data is also synthetic, so these numbers do not show performance on real equipment. The [model card](reports/XGBOOST_MODEL_CARD.md) has the details.
+**What changed:** the current model calculates mechanical power, temperature difference, and torque-wear load from the same six readings. The algorithm and its settings stayed the same. The [feature experiment](reports/FEATURE_ENGINEERING.md) shows the comparison.
 
-XGBoost was selected on validation, with a budget of at most 20 false alarms for every model:
+**Main weakness:** the data is synthetic, and three of its published failure rules use these same quantities. The gain may be smaller on real equipment. The model also misses 7 of the 51 failures, and the test split has now been used twice. The [model card](reports/XGBOOST_MODEL_CARD.md) has the details.
+
+The model was selected on validation, with a budget of at most 20 false alarms for every model:
 
 | Model | Validation Average Precision | Failures detected (of 51) | False alarms |
 | --- | ---: | ---: | ---: |
 | Logistic Regression | 0.3844 | 21 | 20 |
 | Decision Tree | 0.4509 | 9 | 3 |
 | Random Forest | 0.6796 | 35 | 19 |
-| **XGBoost** | **0.7602** | **38** | **14** |
+| XGBoost, version 1.0 | 0.7602 | 38 | 14 |
+| **XGBoost with physical features** | **0.8442** | **45** | **17** |
 
-In the [system audit](reports/SYSTEM_AUDIT.md), all 1,500 served validation results matched the saved model. The `/analyze` request, which returns all three answers, took 29.5 ms at p50 and 42.0 ms at p95 on 4 shared CPUs.
+In the [system audit](reports/SYSTEM_AUDIT.md), all 1,500 served validation results matched the saved model. The `/analyze` request, which returns all three answers, took 28.8 ms at p50 and 40.1 ms at p95 on 4 shared CPUs.
 
 ## How it works
 
@@ -125,7 +129,7 @@ In the dashboard, open **Predictive Analysis** and select **Run analysis**. The 
 
 ## Engineering quality
 
-- **Tests.** Every pull request runs about 250 Python tests and compares all 1,500 served validation results with the saved model.
+- **Tests.** Every pull request runs about 270 Python tests and compares all 1,500 served validation results with the saved model.
 - **Full lifecycle in CI.** The pipeline starts the real containers and runs registry deployment, staging, canary, promotion, rollback, and disaster recovery.
 - **Supply chain.** Release images have a vulnerability audit, an SBOM, and signed provenance. A Critical finding with an available fix stops the release.
 - **Alerts.** CI stops the API and checks that the alert fires, reaches its receiver, and resolves.
