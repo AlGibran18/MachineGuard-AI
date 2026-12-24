@@ -20,6 +20,8 @@ The Streamlit dashboard covers failure prediction, anomaly detection, stored pre
 
 Red marks a failure alert, amber marks an anomaly or a value that needs review, and teal or green marks a normal result.
 
+A private dashboard has no login, and everyone who opens it can store data. On a [public dashboard](ONLINE_DEMO.md), guests can use every page without storing anything, and only the owner can save results and record outcomes.
+
 ## Find what needs attention
 
 Every count on **Overview** describes the same scope, the newest 100 predictions. **Investigate first** lists the predictions in that scope that raised an alert or an anomaly and have no recorded outcome. Predictions with both flags come first, followed by alerts and then anomalies. Each group is sorted by failure score. The order is a reading aid and not a new model score.

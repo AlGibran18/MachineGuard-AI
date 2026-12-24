@@ -87,6 +87,14 @@ def test_roles_and_rejected_keys(keys_file, caplog):
     assert not any(key in caplog.text for key in (viewer, operator))
 
 
+def test_a_guest_key_is_read_only_unless_the_application_opens_a_route(keys_file):
+    # Staging and the canary gateway open no routes, because their analyses are always recorded.
+    guest = {KEY_HEADER: create_key(keys_file, "guest", "guest")}
+    api = protected_app(AccessPolicy(keys_file))
+    assert api.get("/data", headers=guest).status_code == 200
+    assert api.post("/data", headers=guest).status_code == api.post("/analyze", headers=guest).status_code == 403
+
+
 def test_rotation_and_a_damaged_file_take_effect_without_a_restart(keys_file):
     old = {KEY_HEADER: create_key(keys_file, "old", "operator")}
     api = protected_app(AccessPolicy(keys_file))

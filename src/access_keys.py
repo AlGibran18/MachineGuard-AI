@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 KEY_HEADER = "X-API-Key"
 KEYS_FILE = "MACHINEGUARD_API_KEYS_FILE"
 CLIENT_KEY_FILE = "MACHINEGUARD_API_KEY_FILE"
+GUEST_KEY_FILE = "MACHINEGUARD_GUEST_KEY_FILE"
 CLIENT_KEYS_DIRECTORY = "MACHINEGUARD_CLIENT_KEYS_DIR"
 NAME = r"^[a-z0-9][a-z0-9-]{0,39}$"
 Name = Annotated[str, Field(pattern=NAME)]
@@ -25,7 +26,7 @@ Name = Annotated[str, Field(pattern=NAME)]
 class KeyRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     name: Name
-    role: Literal["viewer", "operator"]
+    role: Literal["viewer", "guest", "operator"]
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     requests_per_minute: int | None = Field(default=None, ge=1)
 
@@ -51,9 +52,9 @@ def read_keys(path: Path) -> list[KeyRecord]:
     return KeyFile.model_validate_json(path.read_bytes()).keys
 
 
-def client_headers() -> dict[str, str]:
+def client_headers(variable: str = CLIENT_KEY_FILE) -> dict[str, str]:
     """Return the key header of this client, or nothing when the API runs without keys."""
-    path = os.getenv(CLIENT_KEY_FILE)
+    path = os.getenv(variable)
     if not path:
         return {}
     key = Path(path).read_text(encoding="ascii").strip()
@@ -105,7 +106,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("create", help="Create a key and print it once")
     create.add_argument("name")
-    create.add_argument("--role", choices=("viewer", "operator"), required=True)
+    create.add_argument("--role", choices=("viewer", "guest", "operator"), required=True)
     create.add_argument("--requests-per-minute", type=int)
     create.add_argument("--client", metavar="NAME", help="Save the key for a MachineGuard client instead of printing it")
     commands.add_parser("list", help="List the names, roles, and limits")

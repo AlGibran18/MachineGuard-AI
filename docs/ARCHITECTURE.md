@@ -66,7 +66,7 @@ The data loader and feature pipeline share the same feature names and units. `UD
 
 ## Runtime architecture
 
-Docker Compose runs one shared application image for model preparation, the APIs, and the dashboard. Only the ports shown with a number are published, and they bind to the loopback interface.
+Docker Compose runs one shared application image for model preparation, the APIs, and the dashboard. Only the ports shown with a number are published, and they bind to the loopback interface. The optional HTTPS proxy is the one exception.
 
 ```mermaid
 flowchart LR
@@ -93,7 +93,7 @@ flowchart LR
     Grafana["Grafana :3000"] --> Prometheus
 ```
 
-The optional simulator is a client of the benchmark API and starts only with the `simulator` profile. The dashboard always sends predictions to the benchmark API and only reads the health route of the other serving stages. It also reads traffic history and firing alerts from Prometheus when the monitoring services run. The staging, canary, and production services start only for the feedback model lifecycle, and the monitoring services start with the `monitoring` profile.
+The optional simulator is a client of the benchmark API and starts only with the `simulator` profile. The optional `public` profile adds an [HTTPS proxy](ONLINE_DEMO.md) that shares a network only with the dashboard. The dashboard always sends predictions to the benchmark API and only reads the health route of the other serving stages. It also reads traffic history and firing alerts from Prometheus when the monitoring services run. The staging, canary, and production services start only for the feedback model lifecycle, and the monitoring services start with the `monitoring` profile.
 
 ## Release architecture
 

@@ -144,7 +144,7 @@ This is the reference response with identifiers replaced and the last seven cont
 
 ### Label the source
 
-`/analyze` accepts two optional query parameters. They label the stored prediction and never reach the model.
+`/analyze` accepts three optional query parameters. `save=false` returns the result without storing it, and the response then has no `prediction_id`. The other two label the stored prediction. None of them reaches the model.
 
 | Parameter | Values |
 | --- | --- |

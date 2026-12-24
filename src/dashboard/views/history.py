@@ -6,7 +6,7 @@ from datetime import date
 import streamlit as st
 
 from src.api.schemas import MACHINE_NAME
-from src.dashboard import client as api
+from src.dashboard import access, client as api
 from src.dashboard.batch import EXPECTED, MACHINE
 from src.dashboard.components import (
     SOURCES, anomaly_label, card, decision_label, feedback_notice, open_selected, outcome_label, page_header, prediction_table,
@@ -46,7 +46,8 @@ def choose_filters() -> dict:
             "source": source, "machine_id": machine or None}
 
 
-page_header("Prediction History", "Find a stored prediction, open its details, and record its outcome.")
+page_header("Prediction History", "Find a stored prediction, open its details, and "
+            + ("record its outcome." if access.can_write() else "see its outcome."))
 require_api()
 feedback_notice()
 

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from src.dashboard import client as api
+from src.dashboard import access, client as api
 from src.dashboard.theme import ICON, LOGO, STYLES
 
 
@@ -49,5 +49,6 @@ with st.sidebar:
         st.caption(":material/check_circle: Prediction API ready")
         st.caption(f"Registry model version {health.model_version}" if health.model_version else "Unregistered benchmark model")
     st.button("Refresh", icon=":material/refresh:", width="stretch")
+    access.show_account()
 
 page.run()

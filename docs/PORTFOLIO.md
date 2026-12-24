@@ -43,7 +43,7 @@ Python, XGBoost, scikit-learn, SHAP, MLflow, FastAPI, Streamlit, Docker Compose,
 | What happens when a canary model fails? | The gateway routes requests back to the Champion and stays there until an operator acts. | [Canary deployment](CANARY_DEPLOYMENT.md) |
 | How does the batch route stay correct? | It scores all rows in one pass, and an audit requires all 1,500 validation results to equal the single responses exactly. | [Serving parity](../reports/SYSTEM_AUDIT.md) |
 | How is the API protected? | Hashed keys with two roles, a rate limit, and a body size limit that also counts undeclared bodies. A missing key file stops the startup instead of opening the API. | [API security](API_SECURITY.md) |
-| What would you improve first? | Evaluation on labeled field data, then HTTPS with user login and higher API throughput. | [Limitations](../README.md#limitations) |
+| What would you improve first? | Evaluation on labeled field data, then user accounts and higher API throughput. | [Limitations](../README.md#limitations) |
 
 ## Claims to avoid
 
@@ -51,4 +51,4 @@ Python, XGBoost, scikit-learn, SHAP, MLflow, FastAPI, Streamlit, Docker Compose,
 - Do not say that the model predicts when a machine will fail. It classifies one observation and does not estimate Remaining Useful Life.
 - Do not present the results as factory performance or cost savings.
 - Do not present the live machine view as real sensor data. The readings come from a simulator.
-- Do not describe the demo as a production deployment. It runs on one host without HTTPS or user accounts.
+- Do not describe the demo as a production deployment. It runs on one host without redundancy or user accounts.

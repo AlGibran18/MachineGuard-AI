@@ -87,6 +87,7 @@ MachineGuard-AI/
 │   ├── MONITORING.md              # Prometheus setup, queries, and demo traffic
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   ├── PREDICTION_FEEDBACK.md      # Prediction history, feedback, and quality metrics
+│   ├── ONLINE_DEMO.md             # Public dashboard with HTTPS and an owner login
 │   ├── RECOVERY.md                # Backup and disaster recovery
 │   ├── REGISTRY_DEPLOYMENT.md     # Registry-driven deployment and recovery
 │   ├── SECURITY_AUDIT.md          # Image vulnerabilities, SBOM, and release gate
@@ -97,11 +98,14 @@ MachineGuard-AI/
 │   ├── analysis_smoke.py          # Verify anomaly, explanation, and analysis responses
 │   ├── access_smoke.py            # Verify blocked requests against the running API
 │   ├── access_smoke.sh            # Verify startup, limits, and rotation with API keys
+│   ├── caddy/Caddyfile            # HTTPS entry point of a public demo
 │   ├── feedback_smoke.py          # Verify feedback and quality after service transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
 │   ├── model_state.py            # Export and restore the model volume
 │   ├── recovery.py               # Package and verify release backups
+│   ├── public_smoke.py            # Verify the guest key and visitor limit
+│   ├── public_smoke.sh            # Verify HTTPS and private services of a public demo
 │   ├── registry_smoke.sh          # Verify registry deployments and recovery
 │   ├── release_smoke.sh          # Verify upgrade, rollback, and disaster recovery
 │   ├── run_demo.py               # Verify and record release changes
@@ -157,6 +161,7 @@ MachineGuard-AI/
 │   │   ├── security.py            # Key, role, rate, and body size checks
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/
+│   │   ├── access.py              # Guest mode, owner check, and visitor limit
 │   │   ├── app.py                 # Navigation, API status, and page startup
 │   │   ├── batch.py               # CSV checks, result table, and export
 │   │   ├── client.py              # Service requests and error handling

@@ -6,7 +6,7 @@ from datetime import datetime
 import streamlit as st
 
 from src.api.schemas import DeploymentResponse, FeedbackRequest, PredictionDetail, PredictionRecord
-from src.dashboard import client as api
+from src.dashboard import access, client as api
 from src.dashboard.explanation import (
     METHODS, calculated_note, contribution_chart, contribution_table, leading_contributions,
 )
@@ -206,7 +206,9 @@ def prediction_dialog(prediction_id: str) -> None:
                 st.caption(note)
             st.caption(f"{METHODS[detail.explanation.method]}, recomputed by the model that made this prediction.")
         st.markdown("**Outcome**")
-        if detail.actual_failure is None:
+        if detail.actual_failure is None and not access.can_write():
+            st.info("No outcome is recorded. Only the owner of this demo can add one.")
+        elif detail.actual_failure is None:
             simulated = detail.source == "simulator"
             st.caption("Simulated readings accept only a demo outcome." if simulated else
                        "Record an outcome that was observed independently of the prediction.")

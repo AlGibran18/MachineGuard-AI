@@ -3,7 +3,7 @@
 import streamlit as st
 
 from src.api.schemas import AnalysisResponse, Explanation
-from src.dashboard import client as api
+from src.dashboard import access, client as api
 from src.dashboard.components import card, feedback_notice, kpi, open_selected, page_header, recent_activity
 from src.dashboard.explanation import (
     METHODS, calculated_note, contribution_chart, contribution_table, leading_contributions,
@@ -102,7 +102,7 @@ if submitted:
     st.session_state.pop("last_analysis", None)
     try:
         with details, st.spinner("Analyzing the readings"), api.create_client() as client:
-            st.session_state.last_analysis = api.analyze(client, readings)
+            st.session_state.last_analysis = api.analyze(client, readings, access.can_write())
             st.session_state.analyzed_readings = readings
     except api.DashboardAPIError as error:
         failure = str(error)

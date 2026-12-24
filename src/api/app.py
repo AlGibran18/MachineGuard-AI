@@ -23,11 +23,11 @@ from src.api.deployment import describe_deployment, served_model, source_promoti
 from src.api.metrics import ApiMetrics
 from src.api.schemas import (
     DETECTOR_UNAVAILABLE, DRIFT_UNAVAILABLE, EXPLANATION_UNAVAILABLE, OTHER_MODEL, REGISTRY_UNAVAILABLE,
-    AnalysisResponse, AnomalyResponse, BatchItem, BatchRequest, BatchResponse, DeploymentResponse, DriftReport,
+    GUEST_BATCH_ROWS, AnalysisResponse, AnomalyResponse, BatchItem, BatchRequest, BatchResponse, DeploymentResponse, DriftReport,
     ExplainedPrediction, FeedbackRequest, HealthResponse, MachineId, MachineStatus, PredictionDetail, PredictionHistory,
     PredictionRecord, PredictionRequest, PredictionResponse, QualityReport, Source, SourcePromotion, VersionDetail,
 )
-from src.api.security import AccessPolicy, SecurityMiddleware
+from src.api.security import GUEST_PATHS, AccessPolicy, SecurityMiddleware
 from src.models.artifacts import ModelArtifact, load_serving_artifact
 from src.models.deployment import ModelSelection, verify_registry_binding
 from src.monitoring.feedback import FeedbackConflict, FeedbackStore, PredictionNotFound
@@ -122,7 +122,9 @@ def create_app() -> FastAPI:
         return response
 
     # The last middleware runs first, so rejected requests stay out of the request and latency metrics.
-    app.add_middleware(SecurityMiddleware, on_reject=lambda _scope, reason: metrics.rejections.labels(reason).inc())
+    app.add_middleware(
+        SecurityMiddleware, on_reject=lambda _scope, reason: metrics.rejections.labels(reason).inc(), guest_paths=GUEST_PATHS,
+    )
 
     @app.get("/metrics", include_in_schema=False)
     def scrape_metrics() -> Response:
@@ -201,6 +203,15 @@ def create_app() -> FastAPI:
             metrics.alerts.inc()
         return prediction
 
+    def check_guest(request: Request, save: bool, rows: int = 1) -> None:
+        """Keep the requests of public visitors small and out of the prediction history."""
+        if not getattr(request.state, "guest", False):
+            return
+        if save:
+            raise HTTPException(status_code=403, detail="A guest key cannot store results. Send save as false.")
+        if rows > GUEST_BATCH_ROWS:
+            raise HTTPException(status_code=413, detail=f"A guest key can analyze up to {GUEST_BATCH_ROWS} rows at once.")
+
     @app.post("/predict", response_model_exclude_none=True)
     def predict(payload: PredictionRequest, request: Request) -> PredictionResponse:
         return record(payload, request, score(payload, request))
@@ -222,14 +233,16 @@ def create_app() -> FastAPI:
     @app.post("/analyze", response_model_exclude_none=True)
     def analyze(
         payload: PredictionRequest, request: Request, source: Source = "api", machine_id: MachineId | None = None,
+        save: bool = True,
     ) -> AnalysisResponse:
         """Analyze one observation. The source and machine name label the stored prediction and never reach the model."""
+        check_guest(request, save)
         prediction = score(payload, request)
         explanation = explain(request.app.state.artifact, payload, prediction.failure_probability)
         detector = request.app.state.detector
         anomaly = detect(detector, payload) if detector is not None else None
         return AnalysisResponse(
-            prediction=record(payload, request, prediction, anomaly, source, machine_id),
+            prediction=record(payload, request, prediction, anomaly, source, machine_id) if save else prediction,
             explanation=explanation,
             explanation_error=None if explanation else EXPLANATION_UNAVAILABLE,
             anomaly=anomaly,
@@ -241,6 +254,7 @@ def create_app() -> FastAPI:
         """Analyze up to 500 observations. Results enter the prediction history only when requested."""
         state = request.app.state
         rows = payload.observations
+        check_guest(request, payload.save, len(rows))
         results = analyze_batch(state.artifact, state.detector, rows)
         predictions = [decide(probability, request) for probability, _, _ in results]
         if payload.save:

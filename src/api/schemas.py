@@ -18,6 +18,7 @@ OTHER_MODEL = "The loaded model did not make this prediction, so its explanation
 DRIFT_UNAVAILABLE = "The drift reference is unavailable. Prepare the anomaly detector again, then restart the API."
 
 MAX_BATCH_ROWS = 500
+GUEST_BATCH_ROWS = 100
 Source = Literal["api", "manual", "csv", "simulator"]
 # The first character rules out values that a spreadsheet would run as a formula.
 MACHINE_NAME = r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$"
