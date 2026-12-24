@@ -111,8 +111,11 @@ def running_api(store: Path, run_id: str) -> Iterator[tuple[str, int, float]]:
         environment = {
             **os.environ, "MACHINEGUARD_MLFLOW_STORE": str(store.resolve()), "MACHINEGUARD_MODEL_RUN_ID": run_id,
             "MACHINEGUARD_PREDICTION_DB": str(Path(temporary) / "predictions.sqlite3"),
+            # The audit measures the API at full speed, so the limit must stay out of the way.
+            "MACHINEGUARD_REQUESTS_PER_MINUTE": "1000000",
         }
-        for name in ("MACHINEGUARD_MODEL_VERSION", "MACHINEGUARD_GATE_EVIDENCE", "MACHINEGUARD_MODEL_SELECTION_PATH"):
+        for name in ("MACHINEGUARD_MODEL_VERSION", "MACHINEGUARD_GATE_EVIDENCE", "MACHINEGUARD_MODEL_SELECTION_PATH",
+                     "MACHINEGUARD_API_KEYS_FILE"):
             environment.pop(name, None)
         start = perf_counter()
         process = subprocess.Popen(

@@ -7,13 +7,14 @@ import os
 import httpx
 
 from smoke import SAMPLE_READING
+from src.access_keys import client_headers
 
 
 BENCHMARK_ANOMALY_THRESHOLD = 0.6250994933966336
 
 
 def main() -> None:
-    with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10.0) as client:
+    with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], headers=client_headers(), timeout=10.0) as client:
         def post(route: str) -> dict:
             return client.post(route, json=SAMPLE_READING).raise_for_status().json()
 

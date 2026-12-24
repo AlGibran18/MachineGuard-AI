@@ -129,9 +129,10 @@ In the dashboard, open **Predictive Analysis** and select **Run analysis**. The 
 
 ## Engineering quality
 
-- **Tests.** Every pull request runs about 270 Python tests and compares all 1,500 served validation results with the saved model.
+- **Tests.** Every pull request runs about 300 Python tests and compares all 1,500 served validation results with the saved model.
 - **Full lifecycle in CI.** The pipeline starts the real containers and runs registry deployment, staging, canary, promotion, rollback, and disaster recovery.
 - **Supply chain.** Release images have a vulnerability audit, an SBOM, and signed provenance. A Critical finding with an available fix stops the release.
+- **API security.** Keys with two roles, a rate limit, and a body size limit protect all four APIs. CI runs the staging, canary, and promotion test with keys turned on.
 - **Alerts.** CI stops the API and checks that the alert fires, reaches its receiver, and resolves.
 
 ## Limitations
@@ -139,7 +140,7 @@ In the dashboard, open **Predictive Analysis** and select **Run analysis**. The 
 - **Synthetic data.** AI4I contains single generated observations. The project does not predict when a machine will fail or how long it will last.
 - **Small test sample.** With 51 failures, one changed detection moves recall by about two percentage points. Failure scores have not been calibrated.
 - **No anomaly labels.** An anomaly flag shows distance from the training data and does not confirm a fault.
-- **Local use only.** The API has no authentication, rate limit, or request size limit. Published ports bind to the loopback interface.
+- **No HTTPS or user accounts.** API keys, roles, and request limits are built in, but encryption needs a reverse proxy and the dashboard has no login. Published ports bind to the loopback interface.
 - **Partial backups.** They do not include feedback snapshots, the canary journal, or host traffic history.
 - **Base image findings.** The [system audit](reports/SYSTEM_AUDIT.md) lists 16 High vulnerabilities without a Debian fix.
 
@@ -154,7 +155,7 @@ MachineGuard is a decision-support demo. It does not replace qualified maintenan
 | Data and training | [Dataset](data/README.md) · [Preprocessing](docs/PREPROCESSING.md) · [Tracking](docs/EXPERIMENT_TRACKING.md) · [Retraining](docs/AUTOMATED_RETRAINING.md) · [Feedback](docs/PREDICTION_FEEDBACK.md) · [Feedback training](docs/FEEDBACK_TRAINING.md) |
 | Model release | [Registry](docs/MODEL_REGISTRY.md) · [Registry deployment](docs/REGISTRY_DEPLOYMENT.md) · [Shadow evaluation](docs/SHADOW_EVALUATION.md) · [Approval](docs/CONTROLLED_PROMOTION.md) · [Staging](docs/STAGING_DEPLOYMENT.md) · [Canary](docs/CANARY_DEPLOYMENT.md) · [Outcome review](docs/CANARY_OUTCOME_EVALUATION.md) · [Rollout](docs/PROGRESSIVE_CANARY_ROLLOUT.md) · [Final promotion](docs/FINAL_MODEL_PROMOTION.md) |
 | Operations | [Operations](docs/OPERATIONS.md) · [Docker Compose](docs/DOCKER_COMPOSE.md) · [Monitoring](docs/MONITORING.md) · [Recovery](docs/RECOVERY.md) |
-| Security | [System audit](reports/SYSTEM_AUDIT.md) · [Image audit](docs/SECURITY_AUDIT.md) · [Published images](docs/GHCR.md) · [Provenance](docs/ARTIFACT_PROVENANCE.md) |
+| Security | [API keys and limits](docs/API_SECURITY.md) · [System audit](reports/SYSTEM_AUDIT.md) · [Image audit](docs/SECURITY_AUDIT.md) · [Published images](docs/GHCR.md) · [Provenance](docs/ARTIFACT_PROVENANCE.md) |
 | Project | [Changelog](CHANGELOG.md) · [Roadmap](docs/MLOPS_ROADMAP.md) · [Charter](docs/PROJECT_CHARTER.md) · [Portfolio summary](docs/PORTFOLIO.md) |
 
 ## License and attribution

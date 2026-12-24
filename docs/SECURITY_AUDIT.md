@@ -37,7 +37,7 @@ The image does not install `git`. Model preparation reads the source commit and 
 
 ## Container restrictions
 
-Application services in `compose.yaml` run as a non-root user without Linux capabilities. They cannot gain privileges, and their root filesystem is read-only. They write to the model volume and a temporary `/tmp`. The published ports bind to `127.0.0.1`. The API has no authentication, so keep it on the loopback interface or behind an authenticated proxy.
+Application services in `compose.yaml` run as a non-root user without Linux capabilities. They cannot gain privileges, and their root filesystem is read-only. They write to the model volume and a temporary `/tmp`. The published ports bind to `127.0.0.1`. API keys are optional and off by default. Turn them on and add HTTPS before you expose an API. [API security](API_SECURITY.md)
 
 ## Local audit
 

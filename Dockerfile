@@ -12,8 +12,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 machineguard \
     && useradd --uid 10001 --gid 10001 --create-home machineguard \
-    && install -d -o machineguard -g machineguard /state \
-    && touch /state/.machineguard-volume
+    && install -d -o machineguard -g machineguard /state /access/api /access/clients \
+    && touch /state/.machineguard-volume /access/api/.machineguard-volume /access/clients/.machineguard-volume
 
 COPY requirements.txt requirements-mlflow.txt requirements-dashboard.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt -r requirements-mlflow.txt -r requirements-dashboard.txt \
@@ -21,7 +21,7 @@ RUN python -m pip install --no-cache-dir -r requirements.txt -r requirements-mlf
 
 COPY src/ ./src/
 COPY .streamlit/config.toml ./.streamlit/config.toml
-COPY docker/prepare_model.py docker/smoke.py docker/monitoring_smoke.py docker/feedback_smoke.py docker/analysis_smoke.py ./docker/
+COPY docker/prepare_model.py docker/smoke.py docker/monitoring_smoke.py docker/feedback_smoke.py docker/analysis_smoke.py docker/access_smoke.py ./docker/
 
 ARG MACHINEGUARD_IMAGE_REVISION
 ENV MACHINEGUARD_IMAGE_REVISION=${MACHINEGUARD_IMAGE_REVISION}

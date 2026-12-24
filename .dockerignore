@@ -14,3 +14,4 @@
 !docker/monitoring_smoke.py
 !docker/feedback_smoke.py
 !docker/analysis_smoke.py
+!docker/access_smoke.py

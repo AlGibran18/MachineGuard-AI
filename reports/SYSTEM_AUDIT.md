@@ -50,7 +50,15 @@ The CI audit summary now lists each High CVE once with its packages and availabl
 | History and feedback routes | Out-of-range pages, an SQL fragment as a prediction ID, unknown paths, and unsupported methods returned HTTP 404, 405, or 422. |
 | Log content | The API logs request paths and statuses. It does not log machine readings or prediction values. |
 
-The API has no authentication, rate limit, or request size limit. It is designed for a local demo on the loopback interface. Add these controls in front of it before exposing it to a network.
+This audit found no authentication, rate limit, or request size limit. The development version after 1.0 adds [API keys, roles, and request limits](../docs/API_SECURITY.md). HTTPS and a dashboard login still have to be added in front of the services before they are exposed to a network.
+
+The checks add about 0.1 ms to a prediction. Three alternating rounds of 300 sequential `/predict` requests per setup on the same machine gave these results.
+
+| Setup | p50 | p95 |
+| --- | ---: | ---: |
+| Before the checks | 11.4 ms | 15.2 ms |
+| Limits only | 11.5 ms | 15.1 ms |
+| Limits and API keys | 11.6 ms | 14.9 ms |
 
 ## Serving parity
 

@@ -11,6 +11,7 @@ import httpx
 from prometheus_client.parser import text_string_to_metric_families
 from pydantic import TypeAdapter
 
+from src.access_keys import client_headers
 from src.api.schemas import (
     AnalysisResponse, DeploymentResponse, DriftReport, FeedbackRequest, HealthResponse, PredictionDetail, PredictionHistory,
     PredictionRecord, QualityReport, SourcePromotion, VersionDetail,
@@ -97,7 +98,11 @@ def create_client() -> httpx.Client:
         raise DashboardAPIError("Set MACHINEGUARD_API_URL to a valid HTTP or HTTPS URL.") from error
     if url.scheme not in ("http", "https") or not url.host:
         raise DashboardAPIError("Set MACHINEGUARD_API_URL to a valid HTTP or HTTPS URL.")
-    return httpx.Client(base_url=url, timeout=5.0)
+    try:
+        headers = client_headers()
+    except (OSError, ValueError) as error:
+        raise DashboardAPIError("The API key of the dashboard could not be read. Check the key file on the server.") from error
+    return httpx.Client(base_url=url, timeout=5.0, headers=headers)
 
 
 def _rejected_fields(response: httpx.Response) -> str:
@@ -118,6 +123,14 @@ def _rejected_fields(response: httpx.Response) -> str:
     return ", ".join(labels)
 
 
+def _check_access(response: httpx.Response) -> None:
+    """Explain a request that the API stopped before it reached the model."""
+    if response.status_code == 429:
+        raise DashboardAPIError("The API received too many requests. Wait a moment, then try again.")
+    if response.status_code in (401, 403):
+        raise DashboardAPIError("The API rejected the key of the dashboard. Check its key and role on the server.")
+
+
 def check_health(client: httpx.Client) -> HealthResponse:
     try:
         response = client.get("/health")
@@ -136,6 +149,7 @@ def analyze(client: httpx.Client, readings: dict[str, str | int | float]) -> Ana
     except (httpx.RequestError, httpx.InvalidURL) as error:
         raise DashboardAPIError("Cannot reach the prediction API. Check that FastAPI is running, then try again.") from error
 
+    _check_access(response)
     if response.status_code == 422:
         fields = _rejected_fields(response)
         message = f"Check the readings for {fields}." if fields else "Check the six input readings."
@@ -159,6 +173,7 @@ def _read[Result](client: httpx.Client, path: str, schema: type[Result], message
     """Read one resource. An unavailable resource keeps the reason given by the API."""
     try:
         response = client.get(path, params=params)
+        _check_access(response)
         if response.status_code == 503:
             detail = response.json().get("detail")
             raise DashboardAPIError(detail if isinstance(detail, str) else message)
@@ -200,6 +215,7 @@ def promotions(client: httpx.Client) -> list[SourcePromotion]:
 def submit_feedback(client: httpx.Client, prediction_id: str, feedback: FeedbackRequest) -> PredictionRecord:
     try:
         response = client.post(f"/predictions/{prediction_id}/feedback", json=feedback.model_dump())
+        _check_access(response)
         if response.status_code == 409:
             raise DashboardAPIError("A different outcome is already recorded for this prediction. Refresh the history.")
         if response.status_code == 404:

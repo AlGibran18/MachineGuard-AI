@@ -7,6 +7,7 @@ import os
 import httpx
 
 from smoke import SAMPLE_READING
+from src.access_keys import client_headers
 
 
 def verify(client: httpx.Client, records: list[dict]) -> None:
@@ -44,7 +45,7 @@ def main() -> None:
     parser.add_argument("action", choices=("record", "verify"))
     parser.add_argument("evidence", nargs="?", type=json.loads)
     args = parser.parse_args()
-    with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], timeout=10) as client:
+    with httpx.Client(base_url=os.environ["MACHINEGUARD_API_URL"], headers=client_headers(), timeout=10) as client:
         if args.action == "record":
             print(json.dumps(record(client), sort_keys=True))
         else:

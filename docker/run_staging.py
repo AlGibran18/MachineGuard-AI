@@ -13,17 +13,24 @@ from pathlib import Path
 from run_demo import DeploymentError, image_revision, output, project_context
 
 
+# Runs in the access-keys service, because the staging API never holds a readable key.
 CHECK_API = """
 import json, sys
 from urllib.request import Request, urlopen
-base = 'http://127.0.0.1:8001'
+from src.access_keys import client_headers
+base = 'http://staging-api:8001'
 with urlopen(base + '/health', timeout=10) as response:
     health = json.load(response)
-request = Request(base + '/predict', data=sys.argv[1].encode(), headers={'Content-Type': 'application/json'})
+request = Request(base + '/predict', data=sys.argv[1].encode(), headers={'Content-Type': 'application/json', **client_headers()})
 with urlopen(request, timeout=10) as response:
     prediction = json.load(response)
 print(json.dumps({'health': health, 'prediction': prediction}))
 """
+
+
+def probe_api(compose: tuple[str, ...], check: str, probe: dict, env: dict) -> dict:
+    return json.loads(output(*compose, "run", "--rm", "--no-deps", "-T", "--entrypoint", "python", "access-keys", "-c", check,
+                             json.dumps(probe), env=env))
 
 
 def check_response(prepared: dict, actual: dict) -> None:
@@ -66,8 +73,7 @@ def launch(compose: tuple[str, ...], image: str, source: str, allow_demo: bool, 
     try:
         subprocess.run((*compose, "up", "--no-build", "--no-deps", "--wait", "--wait-timeout", "180", "staging-api"),
                        check=True, env=env, stdout=sys.stderr)
-        actual = json.loads(output(*compose, "exec", "-T", "staging-api", "python", "-c", CHECK_API,
-                                   json.dumps(prepared["probe"]), env=env))
+        actual = probe_api(compose, CHECK_API, prepared["probe"], env)
         check_response(prepared, actual)
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
         raise DeploymentError(str(error)) from error

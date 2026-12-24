@@ -128,6 +128,24 @@
         }
       ],
       "fieldConfig": { "defaults": { "unit": "s", "min": 0 } }
+    },
+    {
+      "id": 7,
+      "title": "Blocked requests by reason",
+      "description": "Requests per minute that the key, rate limit, or body size checks stopped before the model.",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 7 },
+      "datasource": { "type": "prometheus", "uid": "machineguard-prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (reason) (increase(machineguard_http_rejections_total{job=\"machineguard-api\"}[1m]))",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{reason}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 } }
     }
   ]
 }

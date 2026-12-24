@@ -44,6 +44,11 @@ rollout_review() { state -m src.evaluate_canary --rollout-id "$1" --database /st
     --repository /workspace --allow-demo; }
 review=(--reviewer ci-reviewer --reason 'Controlled staging fixture')
 
+if [[ -n "${MACHINEGUARD_REQUIRE_API_KEYS:-}" ]]; then
+    compose run --rm --no-deps -T access-keys create dashboard --role operator --client dashboard
+    compose run --rm --no-deps -T access-keys create canary --role operator --client canary --requests-per-minute 6000
+fi
+
 champion="$(state -m src.retrain_candidate --store /state/mlruns --data /workspace/data/raw/ai4i2020.csv \
     --repository /workspace --request-id staging-bootstrap --initialize-champion --promote | jq -er '.run_id')"
 bash docker/run_demo.sh "$image" --champion --monitoring
@@ -176,14 +181,15 @@ echo 'Progressive traffic promotion, evidence replay, independent cohorts, idemp
 canary 10
 
 blocked() {
-    compose exec -T staging-api python - <<'PY'
+    compose run --rm --no-deps -T --entrypoint python access-keys - <<'PY'
 import json
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-base = 'http://127.0.0.1:8001'
+from src.access_keys import client_headers
+base = 'http://staging-api:8001'
 payload = json.dumps(dict(machine_type='L', air_temperature_k=300.0, process_temperature_k=310.0,
                           rotational_speed_rpm=1500, torque_nm=40.0, tool_wear_min=100)).encode()
-for request in (base + '/health', Request(base + '/predict', data=payload, headers={'Content-Type': 'application/json'})):
+for request in (base + '/health', Request(base + '/predict', data=payload, headers={'Content-Type': 'application/json', **client_headers()})):
     try:
         urlopen(request, timeout=10)
     except HTTPError as error:

@@ -6,6 +6,8 @@ import sys
 
 import httpx
 
+from src.access_keys import client_headers
+
 
 def selected_ids(route: str, percentage: int):
     for index in range(1000):
@@ -19,7 +21,7 @@ def main(mode: str) -> None:
     if mode not in ("partial", "complete"):
         raise ValueError("Choose the partial or complete demo label cohort.")
     start, end = (0, 4) if mode == "partial" else (4, 24)
-    with httpx.Client(base_url="http://127.0.0.1:8002", timeout=20, trust_env=False) as client:
+    with httpx.Client(base_url="http://127.0.0.1:8002", headers=client_headers(), timeout=20, trust_env=False) as client:
         health = client.get("/health").raise_for_status().json()
         rollout_id = health["rollout_id"]
         percentage = health["configured_percentage"]

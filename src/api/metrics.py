@@ -2,6 +2,21 @@
 
 from prometheus_client import CollectorRegistry, Counter, Histogram
 
+from src.api.security import REASONS
+
+
+def rejection_counter(registry: CollectorRegistry) -> Counter:
+    """Count requests that the security checks stopped. The labels never include a key or an address."""
+    counter = Counter(
+        "machineguard_http_rejections_total",
+        "Requests stopped by the key, rate limit, or body size checks.",
+        ("reason",),
+        registry=registry,
+    )
+    for reason in REASONS:
+        counter.labels(reason)
+    return counter
+
 
 class ApiMetrics:
     def __init__(self) -> None:
@@ -23,6 +38,7 @@ class ApiMetrics:
             "Successful predictions that met the failure alert threshold.",
             registry=self.registry,
         )
+        self.rejections = rejection_counter(self.registry)
         # Expose the usual prediction statuses before the first request so scrapes have a counter baseline.
         for route in ("/predict", "/analyze"):
             for status in ("200", "422", "500"):

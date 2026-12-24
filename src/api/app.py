@@ -27,6 +27,7 @@ from src.api.schemas import (
     HealthResponse, PredictionDetail, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
     QualityReport, SourcePromotion, VersionDetail,
 )
+from src.api.security import AccessPolicy, SecurityMiddleware
 from src.models.artifacts import ModelArtifact, load_serving_artifact
 from src.models.deployment import ModelSelection, verify_registry_binding
 from src.monitoring.feedback import FeedbackConflict, FeedbackStore, PredictionNotFound
@@ -40,6 +41,7 @@ OBSERVED_ROUTES = ("/health", "/predict", "/analyze", "/explain", "/detect-anoma
 def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.security = AccessPolicy.from_environment()
         run_id = os.environ.get("MACHINEGUARD_MODEL_RUN_ID", "").strip()
         try:
             if run_id:
@@ -99,6 +101,7 @@ def create_app() -> FastAPI:
             del app.state.drift
             del app.state.store
             del app.state.feedback
+            del app.state.security
 
     app = FastAPI(title="MachineGuard AI", version=__version__, lifespan=lifespan)
     metrics = ApiMetrics()
@@ -117,6 +120,9 @@ def create_app() -> FastAPI:
             raise
         metrics.observe(route, response.status_code, perf_counter() - started)
         return response
+
+    # The last middleware runs first, so rejected requests stay out of the request and latency metrics.
+    app.add_middleware(SecurityMiddleware, on_reject=lambda _scope, reason: metrics.rejections.labels(reason).inc())
 
     @app.get("/metrics", include_in_schema=False)
     def scrape_metrics() -> Response:

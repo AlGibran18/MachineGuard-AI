@@ -17,6 +17,7 @@ from src.api.analysis import explain
 from src.api.schemas import (
     EXPLANATION_UNAVAILABLE, Explanation, HealthResponse, ModelAnalysis, PredictionRequest, PredictionResponse,
 )
+from src.api.security import AccessPolicy, SecurityMiddleware
 from src.evaluate_shadow import score_observation
 from src.final_promotion import load_production_model, production_identity, verify_live_production
 from src.model_registry import registry_lock
@@ -51,6 +52,7 @@ class StagingAnalysis(ModelAnalysis):
 def create_app(*, production: bool = False) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.security = AccessPolicy.from_environment()
         try:
             source = os.environ["MACHINEGUARD_STAGING_SOURCE"]
             expected = json.loads(os.environ["MACHINEGUARD_STAGING_SELECTION"])
@@ -73,6 +75,7 @@ def create_app(*, production: bool = False) -> FastAPI:
 
     title = "MachineGuard AI Production" if production else "MachineGuard AI Staging"
     app = FastAPI(title=title, version=__version__, lifespan=lifespan)
+    app.add_middleware(SecurityMiddleware)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, error: RequestValidationError):
