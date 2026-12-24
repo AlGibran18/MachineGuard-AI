@@ -4,6 +4,7 @@
 
 - Rewrite the README around the problem, results, design decisions, and limitations.
 - Move the experiment commands and repository structure to the development guide.
+- Add an experiment that measures physical features for the failure classifier. The served model is unchanged.
 
 ## 1.0.0
 

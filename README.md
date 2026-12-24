@@ -146,7 +146,7 @@ MachineGuard is a decision-support demo. It does not replace qualified maintenan
 | Topic | Guides |
 | --- | --- |
 | Start here | [Demo](docs/DEMO.md) · [Dashboard](docs/DASHBOARD.md) · [API](docs/INFERENCE_API.md) · [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) |
-| Model evidence | [Model card](reports/XGBOOST_MODEL_CARD.md) · [Model comparison](reports/XGBOOST_COMPARISON.md) · [Explanations](reports/XGBOOST_EXPLAINABILITY.md) · [Anomaly detection](reports/ISOLATION_FOREST_VALIDATION.md) · [Drift](reports/DRIFT_MONITORING.md) |
+| Model evidence | [Model card](reports/XGBOOST_MODEL_CARD.md) · [Model comparison](reports/XGBOOST_COMPARISON.md) · [Feature experiment](reports/FEATURE_ENGINEERING.md) · [Explanations](reports/XGBOOST_EXPLAINABILITY.md) · [Anomaly detection](reports/ISOLATION_FOREST_VALIDATION.md) · [Drift](reports/DRIFT_MONITORING.md) |
 | Data and training | [Dataset](data/README.md) · [Preprocessing](docs/PREPROCESSING.md) · [Tracking](docs/EXPERIMENT_TRACKING.md) · [Retraining](docs/AUTOMATED_RETRAINING.md) · [Feedback](docs/PREDICTION_FEEDBACK.md) · [Feedback training](docs/FEEDBACK_TRAINING.md) |
 | Model release | [Registry](docs/MODEL_REGISTRY.md) · [Registry deployment](docs/REGISTRY_DEPLOYMENT.md) · [Shadow evaluation](docs/SHADOW_EVALUATION.md) · [Approval](docs/CONTROLLED_PROMOTION.md) · [Staging](docs/STAGING_DEPLOYMENT.md) · [Canary](docs/CANARY_DEPLOYMENT.md) · [Outcome review](docs/CANARY_OUTCOME_EVALUATION.md) · [Rollout](docs/PROGRESSIVE_CANARY_ROLLOUT.md) · [Final promotion](docs/FINAL_MODEL_PROMOTION.md) |
 | Operations | [Operations](docs/OPERATIONS.md) · [Docker Compose](docs/DOCKER_COMPOSE.md) · [Monitoring](docs/MONITORING.md) · [Recovery](docs/RECOVERY.md) |
