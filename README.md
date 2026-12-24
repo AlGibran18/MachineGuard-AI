@@ -80,9 +80,22 @@ A candidate model must pass every step before it receives all gateway traffic. I
 
 ## Dashboard
 
-The overview puts flagged predictions without a recorded outcome first. Every stored prediction opens with its readings, results, and explanation. The screenshots show a local demo that replays AI4I rows.
+The overview puts flagged predictions without a recorded outcome first. Every stored prediction opens with its readings, results, and explanation. The screenshots show a local demo that replays AI4I rows and runs the sensor simulator.
 
 ![Overview page with recent failure scores, the investigation queue, recent predictions, and the deployed model](docs/images/dashboard-overview.png)
+
+**Live Machines** follows virtual machines that wear out, overheat, or run normally. The simulator is off by default, and the dashboard marks its data as simulated.
+
+![Live Machines page with four virtual machines, their failure scores, and recent trends](docs/images/dashboard-machines.png)
+
+<details>
+<summary><b>Batch analysis</b>: rank the rows of a CSV file by failure risk</summary>
+
+![Batch Analysis page with results sorted by failure score and the reasons for rejected rows](docs/images/dashboard-batch.png)
+
+A file can have up to 500 rows. A row with a problem is listed with its reason, and the other rows are still analyzed.
+
+</details>
 
 <details>
 <summary><b>Model monitoring</b>: input drift, traffic, latency, and service health</summary>
@@ -113,7 +126,13 @@ The preparation step downloads the dataset, checks its SHA-256, trains the bench
 | Grafana | <http://127.0.0.1:3000> |
 | Prometheus | <http://127.0.0.1:9090> |
 
-In the dashboard, open **Predictive Analysis** and select **Run analysis**. The [demo guide](docs/DEMO.md) has four observations with different outcomes, a setup without Docker, and the cleanup steps.
+In the dashboard, open **Predictive Analysis** and select **Run analysis**. To watch simulated machines on **Live Machines**, start the simulator:
+
+```bash
+docker compose --profile simulator up --no-build --no-deps --detach simulator
+```
+
+The [demo guide](docs/DEMO.md) has four observations with different outcomes, a setup without Docker, and the cleanup steps.
 
 ## Design decisions
 
@@ -129,7 +148,7 @@ In the dashboard, open **Predictive Analysis** and select **Run analysis**. The 
 
 ## Engineering quality
 
-- **Tests.** Every pull request runs about 300 Python tests and compares all 1,500 served validation results with the saved model.
+- **Tests.** Every pull request runs more than 300 Python tests and compares all 1,500 served validation results with the saved model. The batch route must return exactly the same values.
 - **Full lifecycle in CI.** The pipeline starts the real containers and runs registry deployment, staging, canary, promotion, rollback, and disaster recovery.
 - **Supply chain.** Release images have a vulnerability audit, an SBOM, and signed provenance. A Critical finding with an available fix stops the release.
 - **API security.** Keys with two roles, a rate limit, and a body size limit protect all four APIs. CI runs the staging, canary, and promotion test with keys turned on.
@@ -138,6 +157,7 @@ In the dashboard, open **Predictive Analysis** and select **Run analysis**. The 
 ## Limitations
 
 - **Synthetic data.** AI4I contains single generated observations. The project does not predict when a machine will fail or how long it will last.
+- **Simulated machines.** The live view shows generated readings. It is not connected to real sensors.
 - **Small test sample.** With 51 failures, one changed detection moves recall by about two percentage points. Failure scores have not been calibrated.
 - **No anomaly labels.** An anomaly flag shows distance from the training data and does not confirm a fault.
 - **No HTTPS or user accounts.** API keys, roles, and request limits are built in, but encryption needs a reverse proxy and the dashboard has no login. Published ports bind to the loopback interface.

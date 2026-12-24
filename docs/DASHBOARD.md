@@ -10,6 +10,8 @@ The Streamlit dashboard covers failure prediction, anomaly detection, stored pre
 | --- | --- | --- |
 | Overview | Recent failure scores, counts, and the flagged predictions to investigate first | `GET /predictions`, `GET /deployment` |
 | Predictive Analysis | Failure score, anomaly score, and feature contributions for one set of readings | `POST /analyze` |
+| Batch Analysis | Failure score, anomaly result, and largest effect for each row of a CSV file | `POST /analyze/batch` |
+| Live Machines | Latest score and recent trend of each simulated machine | `GET /machines` |
 | Prediction History | Stored predictions with filters, details, and the outcome form | `GET /predictions`, `GET /predictions/{prediction_id}`, `POST /predictions/{prediction_id}/feedback` |
 | Model Monitoring | Model performance, data drift, traffic, latency, and service health | `GET /deployment`, `GET /feedback/quality`, `GET /drift`, `GET /metrics`, Prometheus |
 | Model Registry | Serving and champion versions, serving stages, gate evidence, and promotion state | `GET /deployment`, `GET /registry/versions/{version}`, `GET /promotions`, the `GET /health` route of each stage |
@@ -24,7 +26,7 @@ Every count on **Overview** describes the same scope, the newest 100 predictions
 
 Select a point in the chart or a row in a table to open the prediction details. They contain the readings, both scores with their thresholds, the model and detector versions, the explanation, and the outcome. The API recomputes the explanation only when the loaded model made the prediction and reproduces its stored score. Otherwise, the details state why the explanation is unavailable.
 
-**Prediction History** filters by outcome, decision, anomaly result, and UTC date. **Needs an outcome** lists every prediction without feedback. A prediction made through `POST /predict`, or stored before version 1.0.0, has no anomaly result and appears as **Not checked**.
+**Prediction History** filters by outcome, decision, anomaly result, UTC date, source, and exact machine name. **Needs an outcome** lists every prediction without feedback. A prediction made through `POST /predict`, or stored before version 1.0.0, has no anomaly result and appears as **Not checked**.
 
 ## Read the analysis
 
@@ -41,6 +43,32 @@ The failure prediction, explanation, and anomaly result come from one `POST /ana
 Contributions describe the model output. They do not identify the physical cause of a failure. If you change the form after an analysis, a notice states that the results belong to the previous readings.
 
 The dashboard connects to the benchmark API on port `8000`. Requests through the canary gateway on port `8002` have their own history and feedback. [Canary deployment](CANARY_DEPLOYMENT.md#analyze-traffic)
+
+## Analyze a CSV file
+
+![Batch Analysis page with results sorted by failure score and the reasons for rejected rows](images/dashboard-batch.png)
+
+**Batch Analysis** reads a UTF-8 CSV file with up to 500 rows and 1 MB. The six reading columns use the names of the API fields or the original AI4I column names. An optional `machine_id` column names the machine. Other columns are listed and ignored. A file from a spreadsheet with a decimal comma works when semicolons separate its columns.
+
+| Situation | Result |
+| --- | --- |
+| A row has a missing or invalid value | The row is listed with its number and reason. The other rows are analyzed. |
+| A reading column is missing, or the file is not a CSV | The whole file is rejected with the reason |
+| The file has more than 500 rows | The file is rejected. Split it into smaller files. |
+
+Row numbers match the row numbers of a spreadsheet. **Largest effect** names the contribution with the largest absolute value, which can also lower the score. Every value equals the result of a single analysis of the same readings.
+
+**Download results** writes the table with the alert threshold and the model identity. Machine names must start with a letter or number, so no exported cell can start a spreadsheet formula.
+
+Results are not stored by default, because a large file would replace the predictions in the drift report. Select **Save the results to the prediction history** to store them with the source **CSV file**.
+
+## Watch the simulated machines
+
+![Live Machines page with four virtual machines, their failure scores, and recent trends](images/dashboard-machines.png)
+
+**Live Machines** refreshes every five seconds and shows up to 24 simulated machines with their newest 60 scores. A machine without a reading in the last minute is marked **No new readings** and leaves the counts. [Start the simulator](DOCKER_COMPOSE.md#simulate-machines)
+
+The simulated readings are ordinary predictions of the served model. They also appear in **Overview**, **Prediction History**, and the drift report. A notice states how many of the shown predictions are simulated. The simulator records no outcomes, and the API accepts only a demo outcome for its predictions.
 
 ## Read the monitoring page
 

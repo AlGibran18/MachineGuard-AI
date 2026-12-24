@@ -1,6 +1,6 @@
 # Prediction history and outcome feedback
 
-MachineGuard records each successful prediction in a SQLite database. The record contains the server-generated prediction ID and UTC timestamp, the six AI4I input readings, the failure probability, alert threshold and decision, MLflow run ID, and deployed registry version when available. Prediction responses return the unique ID so an outcome can be linked to the exact prediction. Invalid requests and failed inference produce no prediction record. The server returns an error if it cannot persist a successful prediction.
+MachineGuard records each successful prediction in a SQLite database. The record contains the server-generated prediction ID and UTC timestamp, the six AI4I input readings, the failure probability, alert threshold and decision, MLflow run ID, and deployed registry version when available. It also contains the source (`manual`, `csv`, `simulator`, or `api`) and an optional machine name. Predictions stored before these columns existed show **Not recorded**. Prediction responses return the unique ID so an outcome can be linked to the exact prediction. Invalid requests and failed inference produce no prediction record. The server returns an error if it cannot persist a successful prediction.
 
 The local database defaults to `mlruns/predictions.sqlite3` (or `predictions.sqlite3` inside a configured MLflow store). Set `MACHINEGUARD_PREDICTION_DB` to use another local path. Compose uses `/state/predictions.sqlite3` in the existing persistent model volume. Predictions and feedback survive service recreation, model deployment changes, and backup recovery.
 
@@ -33,10 +33,12 @@ The history endpoint accepts page sizes from 1 to 100 and nonnegative offsets. T
 | `anomaly` | `flagged`, `in_range`, or `not_checked` |
 | `outcome` | `missing`, `recorded`, `failure`, or `no_failure` |
 | `date_from`, `date_to` | Inclusive UTC dates such as `2026-01-31` |
+| `source` | `manual`, `csv`, `simulator`, or `api` |
+| `machine_id` | Exact machine name |
 
 `GET /predictions/{prediction_id}` returns one record with its explanation. The explanation is recomputed only when the loaded model made the prediction and reproduces the stored score. Otherwise, `explanation` is null and `explanation_error` gives the reason.
 
-A feedback request requires a binary integer outcome and a source of `demo` or `observed`. Unknown IDs return HTTP 404, conflicting outcomes return HTTP 409, and invalid request data returns HTTP 422.
+A feedback request requires a binary integer outcome and a source of `demo` or `observed`. Unknown IDs return HTTP 404, conflicting outcomes and `observed` outcomes for simulated readings return HTTP 409, and invalid request data returns HTTP 422.
 
 ## Model quality from feedback
 

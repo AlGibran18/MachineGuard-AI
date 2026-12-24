@@ -73,6 +73,7 @@ The checks add about 0.1 ms to a prediction. Three alternating rounds of 300 seq
 | Largest anomaly score difference | 0.0 |
 | Explanations | All 1,500 reconstruct the served margin and failure probability |
 | Model and detector identity | Matches the audited runs in every response |
+| Batch route | All 1,500 results equal the single responses exactly |
 
 The command exits with an error if one response differs. Pull request CI repeats this comparison.
 
@@ -90,6 +91,18 @@ The measurements below come from one run on an otherwise idle cloud container wi
 Latency covers 500 sequential requests per route after 50 warm-up requests. Throughput covers all 1,500 validation rows. The API started in 4.4 seconds. Its resident memory was 356 MiB after startup and 363 MiB after the load.
 
 `/predict` was slower with 8 parallel clients than its sequential latency would suggest. Scoring one observation is mostly Python work, so parallel threads in a single process compete for the interpreter. In a separate profile, the Isolation Forest took the largest share of `/analyze`. Additional API processes would be the first option for higher throughput, and the shared SQLite prediction history would need a review first.
+
+### Batch analysis
+
+`POST /analyze/batch` was measured in a later run on the same type of machine, together with single requests.
+
+| Work | Time |
+| --- | ---: |
+| One batch of 500 rows, median of 5 | 34 ms |
+| One `/analyze` request, p50 | 34 ms |
+| 500 `/analyze` requests from 8 clients, calculated from 16.6 requests/s | 30 s |
+
+A batch passes through each model once and has no history write by default. Almost all the time of a single request is a fixed cost that the rows of a batch share.
 
 These numbers describe a small shared machine and vary between runs. They are not a release gate.
 

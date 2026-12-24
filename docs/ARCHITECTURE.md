@@ -42,6 +42,7 @@ flowchart LR
 | Model registry | Register verified model runs, recompute validation metrics, evaluate candidates against the champion, and re-verify the previous version during rollback. | [Registry and promotion gate](MODEL_REGISTRY.md) |
 | Registry deployment | Resolve a champion into a pinned model version, run, and gate evidence. Verify the release revision and artifact, expose the version through the API, and record the healthy deployment. | [Registry deployment](REGISTRY_DEPLOYMENT.md) |
 | Prediction feedback | Persist successful predictions, associate independently supplied outcomes, and calculate labeled quality by run, version, threshold, and source. Export labeled feedback with model lineage for later data review. | [Prediction logging and feedback](PREDICTION_FEEDBACK.md) |
+| Batch analysis and simulator | Score, check, and explain up to 500 observations in one pass per model. An optional client sends synthetic machine readings, and each stored prediction keeps its source. | [Batch route](INFERENCE_API.md#analyze-many-observations) · [Simulator](DOCKER_COMPOSE.md#simulate-machines) |
 | Automated retraining | Validate benchmark and optional feedback export, train and verify a registered candidate, evaluate its metrics, and record an explicitly requested promotion. | [Retraining pipeline](AUTOMATED_RETRAINING.md) |
 | Feedback dataset and training | Version the original labeled export by checksum, deduplicate predictor groups, fit candidates on feedback, evaluate holdouts, and register eligible candidates by source in MLflow. | [Feedback dataset and candidate training](FEEDBACK_TRAINING.md) |
 | Champion-challenger shadow replay | Pin and verify both models, evaluate a separate feedback cohort using their fixed decision thresholds, and log paired performance, alert agreement and replay latency. | [Shadow evaluation](SHADOW_EVALUATION.md) |
@@ -92,7 +93,7 @@ flowchart LR
     Grafana["Grafana :3000"] --> Prometheus
 ```
 
-The dashboard always sends predictions to the benchmark API and only reads the health route of the other serving stages. It also reads traffic history and firing alerts from Prometheus when the monitoring services run. The staging, canary, and production services start only for the feedback model lifecycle, and the monitoring services start with the `monitoring` profile.
+The optional simulator is a client of the benchmark API and starts only with the `simulator` profile. The dashboard always sends predictions to the benchmark API and only reads the health route of the other serving stages. It also reads traffic history and firing alerts from Prometheus when the monitoring services run. The staging, canary, and production services start only for the feedback model lifecycle, and the monitoring services start with the `monitoring` profile.
 
 ## Release architecture
 

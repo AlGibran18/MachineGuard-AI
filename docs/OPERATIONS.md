@@ -23,6 +23,8 @@ export MACHINEGUARD_IMAGE='ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WIT
 | Deploy the registry champion | `bash docker/run_demo.sh "$MACHINEGUARD_IMAGE" --champion --monitoring` |
 | Show the last two healthy releases | `bash docker/run_demo.sh --status` |
 | Show service health | `docker compose --profile monitoring ps` |
+| Start the simulated machines | `docker compose --profile simulator up --no-build --no-deps --detach simulator` |
+| Stop the simulated machines | `docker compose --profile simulator stop simulator` |
 | Read the logs | `docker compose logs api dashboard` |
 
 Guides: [published images](GHCR.md) · [registry deployment](REGISTRY_DEPLOYMENT.md) · [signature verification](ARTIFACT_PROVENANCE.md) · [monitoring](MONITORING.md)

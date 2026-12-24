@@ -113,6 +113,7 @@ MachineGuard-AI/
 │   ├── staging_smoke.sh          # End-to-end approved staging lifecycle
 │   ├── run_demo.sh               # Start a published image by digest
 │   ├── security_audit.py         # Audit the local release image and generate its SBOM
+│   ├── simulator_smoke.py        # Verify simulated readings in the API and dashboard
 │   ├── smoke.py                  # Compare dashboard output with the live API
 │   ├── smoke.sh                  # Verify startup and volume persistence
 │   └── verify_attestations.py    # Verify signed GHCR image provenance and SBOM
@@ -157,12 +158,13 @@ MachineGuard-AI/
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/
 │   │   ├── app.py                 # Navigation, API status, and page startup
+│   │   ├── batch.py               # CSV checks, result table, and export
 │   │   ├── client.py              # Service requests and error handling
 │   │   ├── components.py          # Shared cards, prediction details, and summary tables
 │   │   ├── explanation.py         # Contribution chart and table
 │   │   ├── theme.py               # Logo and card styles
-│   │   ├── trends.py              # Failure score, drift, traffic, and latency charts
-│   │   └── views/                 # Overview, analysis, history, monitoring, and registry pages
+│   │   ├── trends.py              # Failure score, machine, drift, traffic, and latency charts
+│   │   └── views/                 # One file for each dashboard page
 │   ├── data/
 │   │   ├── ai4i.py                # Benchmark source, path, and SHA-256
 │   │   ├── feedback_snapshots.py  # Content-addressed feedback versions
@@ -211,6 +213,7 @@ MachineGuard-AI/
 │   ├── prepare_detector.py        # CLI for the served anomaly detector artifact
 │   ├── retrain_candidate.py       # CLI for verified candidate retraining and evaluation
 │   ├── model_registry.py         # CLI for the MLflow registry and promotion gate
+│   ├── simulator.py               # CLI that sends simulated machine readings
 │   ├── source_revision.py         # Source commit and working tree state without git
 │   ├── staging_deployment.py     # Verify, pin, and probe approved staging candidates
 │   ├── track_experiment.py        # CLI for local MLflow tracking and model export

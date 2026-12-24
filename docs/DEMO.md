@@ -77,6 +77,38 @@ The model calculates temperature difference, mechanical power, and torque-wear l
 
 Observations A, C, and D were chosen for this demo to show different outcomes. They do not measure model quality.
 
+## Analyze a file
+
+1. Open **Batch Analysis** and select **Download sample file**. Its four rows are observations A to D from the table above.
+2. Upload the file and select **Analyze file**. The row with the highest failure score comes first, with the reading that had the largest effect.
+3. Select **Download results** to keep the table as a CSV file.
+
+The results stay out of the prediction history unless you select **Save the results to the prediction history**.
+
+## Watch simulated machines
+
+The simulator sends readings of four virtual machines every five seconds. It is off by default.
+
+```bash
+docker compose --profile simulator up --no-build --no-deps --detach simulator
+```
+
+Open **Live Machines**. One cycle takes about four minutes, then each machine starts again as if it had been serviced.
+
+| Machine | What happens in a cycle |
+| --- | --- |
+| Normal-01, Normal-02 | The failure score stays close to zero |
+| Tool-wear-01 | Tool wear rises until the score passes the alert threshold near the end of the cycle |
+| Overheating-01 | Cooling fails, then the score raises an alert and the readings become unusual enough for an anomaly flag |
+
+With the Python path, run `python -m src.simulator` in a third terminal instead. [Simulator options](DOCKER_COMPOSE.md#simulate-machines)
+
+Stop the simulator before you compare predictions that you entered yourself, because its readings soon fill the newest 100 predictions on **Overview**.
+
+```bash
+docker compose --profile simulator stop simulator
+```
+
 ## Continue the demo
 
 1. Open **Overview** and check **Investigate first**. Observations B, C, and D appear there, and D comes first because it raised both an alert and an anomaly.
@@ -90,7 +122,7 @@ The staging, canary, and final promotion lifecycle needs qualified feedback coho
 ## Stop and clean up
 
 ```bash
-docker compose --profile monitoring down
+docker compose --profile monitoring --profile simulator down
 ```
 
 This keeps the model and prediction history for the next start. Add `--volumes` only to delete them permanently.

@@ -10,6 +10,9 @@
 - Add optional API keys with `viewer` and `operator` roles to all four APIs. The APIs store only digests, and keys can be replaced without a restart.
 - Limit every client to 600 requests per minute and every request body to 16 KB. Both limits are active by default.
 - Count blocked requests in Prometheus and show them in Grafana.
+- Add `POST /analyze/batch` and a **Batch Analysis** page that rank up to 500 CSV rows by failure score. Rows with a problem are reported with their reason, and results are saved only on request.
+- Add a sensor simulator as an optional Compose profile and a **Live Machines** page with the score and trend of each virtual machine.
+- Store the source and optional machine name of each prediction, and filter the history by both. Existing databases gain the columns at startup and keep their rows.
 - Keep a canary rollout active when a backend is busy or rejects the gateway key.
 
 ## 1.0.0
