@@ -21,7 +21,7 @@ RUN python -m pip install --no-cache-dir -r requirements.txt -r requirements-mlf
 
 COPY src/ ./src/
 COPY .streamlit/config.toml ./.streamlit/config.toml
-COPY docker/prepare_model.py docker/smoke.py docker/monitoring_smoke.py docker/feedback_smoke.py docker/analysis_smoke.py docker/access_smoke.py ./docker/
+COPY docker/prepare_model.py docker/smoke.py docker/monitoring_smoke.py docker/feedback_smoke.py docker/analysis_smoke.py docker/access_smoke.py docker/simulator_smoke.py ./docker/
 
 ARG MACHINEGUARD_IMAGE_REVISION
 ENV MACHINEGUARD_IMAGE_REVISION=${MACHINEGUARD_IMAGE_REVISION}

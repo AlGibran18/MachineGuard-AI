@@ -7,9 +7,9 @@ All four MachineGuard APIs (benchmark, staging, canary, and production) run the 
 | API key in the `X-API-Key` header | Off | `401` for a missing or unknown key |
 | Role of the key | Off | `403` when a `viewer` key sends anything other than a read |
 | Requests per client | 600 per minute | `429` with a `Retry-After` header |
-| Request body size | 16 KB | `413`, even when the client does not declare the size |
+| Request body size | 16 KB, and 256 KB for `/analyze/batch` | `413`, even when the client does not declare the size |
 
-A client is one key, or one address when it sends no valid key. IPv6 clients share the limit of their `/64` network. A client can use its whole minute at once, and the allowance then refills evenly.
+A client is one key, or one address when it sends no valid key. IPv6 clients share the limit of their `/64` network. A client can use its whole minute at once, and the allowance then refills evenly. One batch request counts as 10 requests.
 
 `GET /health` and `GET /metrics` skip these checks for container health checks and Prometheus. They contain model identifiers and total counts, but no readings or predictions. Every other route needs a key, including `/docs`.
 
@@ -29,6 +29,12 @@ Build or pull the application image first. Then create one key for each client t
 ```bash
 docker compose run --rm access-keys create dashboard --role operator --client dashboard
 docker compose run --rm access-keys create canary --role operator --client canary --requests-per-minute 6000
+```
+
+The optional simulator needs its own key only if you start it.
+
+```bash
+docker compose run --rm access-keys create simulator --role operator --client simulator
 ```
 
 The gateway sends the requests of all its users with one key, so it needs a higher limit than a single user.
@@ -63,7 +69,7 @@ If the key file becomes unreadable while an API is running, the API answers `503
 ## How keys are stored
 
 - A key has 256 random bits. The APIs read only its SHA-256 digest from the read-only `api-keys` volume.
-- The dashboard and the gateway read their own keys from the `client-keys` volume. The dashboard calls the API from the server, so its key never reaches the browser.
+- The dashboard, the gateway, and the simulator read their own keys from the `client-keys` volume. The dashboard calls the API from the server, so its key never reaches the browser.
 - Logs name the key that sent a rejected or changing request. They never contain its value.
 - Backups do not include keys. Create new keys in a recovered project before you start it with `MACHINEGUARD_REQUIRE_API_KEYS`.
 

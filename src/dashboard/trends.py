@@ -5,7 +5,7 @@ from datetime import datetime
 import altair as alt
 import pandas as pd
 
-from src.api.schemas import DriftReport, PredictionRecord
+from src.api.schemas import DriftReport, MachineStatus, PredictionRecord
 from src.dashboard.client import FIELD_LABELS, UNITS, TrafficHistory
 
 
@@ -46,6 +46,28 @@ def score_chart(table: pd.DataFrame) -> alt.LayerChart:
                  "Decision:N", "Anomaly:N"],
     ).add_params(alt.selection_point(name="picked", fields=["Prediction ID"], empty=False))
     return alt.layer(threshold, anomalies, points).properties(height=310)
+
+
+def machine_chart(machine: MachineStatus) -> alt.LayerChart:
+    """Connect the scores of one machine. All readings describe the same machine, so a line is meaningful."""
+    table = pd.DataFrame([{
+        "Time": datetime.fromisoformat(point.predicted_at), "Failure score": point.failure_probability,
+        "Decision": ALERT if point.alert else NORMAL,
+        "Anomaly": {None: "Not checked", True: "Anomaly", False: "In range"}[point.is_anomaly],
+    } for point in machine.trend])
+    base = alt.Chart(table).encode(
+        x=alt.X("Time:T", title=None, scale=alt.Scale(type="utc"), axis=alt.Axis(format="%H:%M:%S", tickCount=4, grid=False)),
+        y=alt.Y("Failure score:Q", title=None, scale=alt.Scale(domain=[0, 1.04], nice=False),
+                axis=alt.Axis(format=".0%", values=[0, .5, 1], gridColor=GRID)),
+        tooltip=[alt.Tooltip("Time:T", title="Time (UTC)", format="%H:%M:%S"), alt.Tooltip("Failure score:Q", format=".2%"),
+                 "Decision:N", "Anomaly:N"],
+    )
+    threshold = alt.Chart(pd.DataFrame({"threshold": [machine.latest.decision_threshold]})).mark_rule(
+        color=MUTED, strokeDash=[5, 4], strokeWidth=1.5).encode(y="threshold:Q")
+    points = base.mark_point(filled=True, size=38, opacity=1).encode(
+        color=alt.Color("Decision:N", legend=None, scale=alt.Scale(domain=[ALERT, NORMAL], range=["#D64545", "#0B8FA3"])),
+        shape=alt.Shape("Decision:N", legend=None, scale=alt.Scale(domain=[ALERT, NORMAL], range=["triangle-up", "circle"])))
+    return alt.layer(threshold, base.mark_line(color="#0B8FA3", strokeWidth=1.5), points).properties(height=130)
 
 
 def drift_table(report: DriftReport) -> pd.DataFrame:

@@ -1,6 +1,6 @@
 """Public JSON schemas for MachineGuard predictions."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 import pandas as pd
@@ -17,6 +17,12 @@ REGISTRY_UNAVAILABLE = "The model registry could not be read."
 OTHER_MODEL = "The loaded model did not make this prediction, so its explanation is unavailable."
 DRIFT_UNAVAILABLE = "The drift reference is unavailable. Prepare the anomaly detector again, then restart the API."
 
+MAX_BATCH_ROWS = 500
+Source = Literal["api", "manual", "csv", "simulator"]
+# The first character rules out values that a spreadsheet would run as a formula.
+MACHINE_NAME = r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$"
+MachineId = Annotated[str, Field(pattern=MACHINE_NAME)]
+
 
 class PredictionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -29,14 +35,19 @@ class PredictionRequest(BaseModel):
     tool_wear_min: int = Field(ge=0, le=INTEGER_LIMIT)
 
     def to_model_input(self) -> pd.DataFrame:
-        return pd.DataFrame([(
-            self.machine_type,
-            self.air_temperature_k,
-            self.process_temperature_k,
-            self.rotational_speed_rpm,
-            self.torque_nm,
-            self.tool_wear_min,
-        )], columns=FEATURE_COLUMNS)
+        return model_inputs([self])
+
+
+def model_inputs(payloads: list[PredictionRequest]) -> pd.DataFrame:
+    """Return one row per observation in the input layout of the model."""
+    return pd.DataFrame([(
+        payload.machine_type,
+        payload.air_temperature_k,
+        payload.process_temperature_k,
+        payload.rotational_speed_rpm,
+        payload.torque_nm,
+        payload.tool_wear_min,
+    ) for payload in payloads], columns=FEATURE_COLUMNS)
 
 
 class PredictionResponse(BaseModel):
@@ -107,6 +118,38 @@ class AnalysisResponse(ModelAnalysis):
     anomaly_error: str | None = None
 
 
+class BatchObservation(PredictionRequest):
+    machine_id: MachineId | None = None
+
+
+class BatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    observations: list[BatchObservation] = Field(min_length=1, max_length=MAX_BATCH_ROWS)
+    save: bool = False
+
+
+class BatchItem(BaseModel):
+    """The result of one observation, in request order. The leading contribution has the largest absolute effect."""
+
+    failure_probability: float = Field(ge=0, le=1, allow_inf_nan=False)
+    alert: bool
+    anomaly_score: float | None = Field(default=None, allow_inf_nan=False)
+    is_anomaly: bool | None = None
+    leading: FeatureContribution | None = None
+    prediction_id: str | None = None
+
+
+class BatchResponse(BaseModel):
+    model_run_id: str
+    model_version: str | None = None
+    decision_threshold: float
+    anomaly_threshold: float | None = None
+    detector_version: str | None = None
+    saved: bool
+    items: list[BatchItem]
+
+
 class FeedbackRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -126,6 +169,8 @@ class PredictionRecord(PredictionResponse):
     actual_failure: int | None = None
     feedback_source: Literal["demo", "observed"] | None = None
     feedback_at: str | None = None
+    source: Source | None = None
+    machine_id: str | None = None
 
 
 class PredictionDetail(PredictionRecord):
@@ -153,6 +198,7 @@ class DriftReport(BaseModel):
     reference_observations: int
     first_predicted_at: str | None = None
     last_predicted_at: str | None = None
+    simulated_predictions: int = 0
     features: list[DriftFeature] = []
 
 
@@ -259,6 +305,21 @@ class PredictionHistory(BaseModel):
     limit: int
     offset: int
     items: list[PredictionRecord]
+
+
+class MachinePoint(BaseModel):
+    predicted_at: str
+    failure_probability: float
+    alert: bool
+    is_anomaly: bool | None = None
+
+
+class MachineStatus(BaseModel):
+    """The newest prediction of one named machine with its recent scores, oldest first."""
+
+    machine_id: str
+    latest: PredictionRecord
+    trend: list[MachinePoint]
 
 
 class QualityGroup(BaseModel):

@@ -17,7 +17,7 @@ cleanup() {
     if [ "$status" -ne 0 ]; then
         compose logs >&2 || true
     fi
-    compose down --volumes || true
+    compose --profile simulator down --volumes || true
     if [[ -n "$mismatch_checkout" ]]; then
         rm -rf -- "$mismatch_checkout"
     fi
@@ -130,3 +130,9 @@ compose up --no-build --wait --wait-timeout 120 api
 wait_for_alert inactive
 resolved="$(wait_for_notification resolved "$firing")"
 printf 'Alertmanager webhook received resolved: %s\n' "$resolved"
+
+MACHINEGUARD_SIMULATOR_INTERVAL=1 compose --profile simulator up --no-build --no-deps --detach simulator
+compose exec -T dashboard python docker/simulator_smoke.py
+compose --profile simulator stop --timeout 10 simulator
+[[ "$(compose --profile simulator logs simulator)" == *'The simulator stopped.'* ]]
+echo 'The simulator sent marked readings and stopped cleanly.'

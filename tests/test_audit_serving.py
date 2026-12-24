@@ -10,7 +10,7 @@ from scipy.special import expit
 pytest.importorskip("mlflow")
 
 from src.api.schemas import PredictionRequest
-from src.audit_serving import api_readings, compare_responses, process_memory, summarize_latency
+from src.audit_serving import api_readings, compare_batch, compare_responses, process_memory, summarize_latency
 from src.features.schema import FEATURE_COLUMNS
 
 
@@ -80,3 +80,17 @@ def test_latency_percentiles_and_missing_process():
         memory = process_memory(os.getpid())
         assert 0 < memory["current_mib"] <= memory["peak_mib"]
     assert process_memory(2**30) is None
+
+
+def test_batch_results_must_equal_single_responses_exactly():
+    singles = served()
+    items = [{**{name: item["prediction"][name] for name in ("failure_probability", "alert")},
+              **{name: item["anomaly"][name] for name in ("anomaly_score", "is_anomaly")},
+              "leading": item["explanation"]["contributions"][0], "prediction_id": None} for item in singles]
+    batches = [{"model_run_id": "model", "items": [item]} for item in items]
+    assert compare_batch(batches, singles) == {"observations": 2, "requests": 2, "exact_matches": 2}
+    with pytest.raises(ValueError, match="every validation observation"):
+        compare_batch(batches[:1], singles)
+    items[1]["anomaly_score"] += 1e-12
+    with pytest.raises(ValueError, match="row 1"):
+        compare_batch(batches, singles)

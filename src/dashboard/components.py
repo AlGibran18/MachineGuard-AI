@@ -19,6 +19,9 @@ LABEL_COLORS = {
 }
 
 
+SOURCES = {"manual": "Manual", "csv": "CSV file", "simulator": "Simulator", "api": "API"}
+
+
 def page_header(title: str, caption: str) -> None:
     """Show the page title with the API state."""
     heading, state = st.columns([5, 2], vertical_alignment="center")
@@ -79,6 +82,16 @@ def outcome_label(item: PredictionRecord) -> str:
     return {None: "Not recorded", 1: "Failure", 0: "No failure"}[item.actual_failure]
 
 
+def source_label(item: PredictionRecord) -> str:
+    return SOURCES.get(item.source, "Not recorded")
+
+
+def simulated_notice(count: int, total: int, scope: str) -> None:
+    """Keep simulated readings visible wherever they mix with other predictions."""
+    if count:
+        st.info(f"Simulated data: {count:,} of the {total:,} {scope} come from the sensor simulator.", icon=":material/science:")
+
+
 def clear_selection() -> None:
     """Give selectable tables and charts new keys, so a closed dialog does not open again."""
     st.session_state.selection_round = st.session_state.get("selection_round", 0) + 1
@@ -120,14 +133,14 @@ def recent_rows(items: list[PredictionRecord]) -> list[dict]:
     } for item in items]
 
 
-def feedback_form(client, prediction_id: str) -> None:
+def feedback_form(client, prediction_id: str, simulated: bool = False) -> None:
     with st.form("outcome_feedback", border=False):
         condition, origin = st.columns(2)
         with condition:
             actual = st.radio("Actual machine condition", [0, 1], index=None, horizontal=True,
                               format_func=lambda value: "Failure" if value else "No failure")
         with origin:
-            source = st.radio("Feedback source", ["demo", "observed"], horizontal=True,
+            source = st.radio("Feedback source", ["demo"] if simulated else ["demo", "observed"], horizontal=True,
                               format_func=lambda value: "Demo / simulated outcome" if value == "demo" else "Observed outcome")
         saved = st.form_submit_button("Save feedback", type="primary")
     if not saved:
@@ -150,6 +163,8 @@ def show_prediction(detail: PredictionDetail) -> None:
     with st.container(horizontal=True, gap="xsmall"):
         for label in (decision_label(detail), anomaly_label(detail)):
             st.badge(label, color=LABEL_COLORS[label])
+        if detail.source == "simulator":
+            st.badge("Simulated", icon=":material/science:", color="violet")
     readings, results = st.columns(2)
     with readings:
         st.markdown("**Readings**")
@@ -165,6 +180,7 @@ def show_prediction(detail: PredictionDetail) -> None:
             "Anomaly threshold": "Not recorded" if detail.anomaly_threshold is None else f"{detail.anomaly_threshold:.4f}",
             "Registry version": detail.model_version or "Not registered",
             "Detector version": detail.detector_version or "Not recorded",
+            "Source": source_label(detail), **({"Machine": detail.machine_id} if detail.machine_id else {}),
         }
         st.table([{"Item": name, "Value": value} for name, value in rows.items()],
                  border="horizontal", hide_index=True, hide_header=True)
@@ -191,8 +207,10 @@ def prediction_dialog(prediction_id: str) -> None:
             st.caption(f"{METHODS[detail.explanation.method]}, recomputed by the model that made this prediction.")
         st.markdown("**Outcome**")
         if detail.actual_failure is None:
-            st.caption("Record an outcome that was observed independently of the prediction.")
-            feedback_form(client, prediction_id)
+            simulated = detail.source == "simulator"
+            st.caption("Simulated readings accept only a demo outcome." if simulated else
+                       "Record an outcome that was observed independently of the prediction.")
+            feedback_form(client, prediction_id, simulated)
         else:
             label = outcome_label(detail)
             st.markdown(f":{LABEL_COLORS[label]}-badge[{label}] recorded {utc_time(detail.feedback_at)} UTC "

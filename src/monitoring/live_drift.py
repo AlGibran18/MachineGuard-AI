@@ -80,6 +80,7 @@ class DriftMonitor:
             window_predictions=WINDOW_PREDICTIONS, reference_observations=len(self.reference),
             first_predicted_at=items[-1].predicted_at if items else None,
             last_predicted_at=items[0].predicted_at if items else None,
+            simulated_predictions=sum(item.source == "simulator" for item in items),
         )
         if len(items) < MINIMUM_PREDICTIONS:
             return report

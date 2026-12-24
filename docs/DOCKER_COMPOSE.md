@@ -28,6 +28,26 @@ docker compose up --wait
 
 The volume retains the database, Skops bundle, and run selection when the containers are removed. Keep the same Compose project name to reuse it. To select a newly prepared model in the manual workflow, run `docker compose run --rm prepare-model` again and recreate the API with `docker compose up --no-build --force-recreate --wait api`. Wait until the API is healthy before requesting a prediction.
 
+## Simulate machines
+
+The `simulator` profile adds a client that sends synthetic readings to `POST /analyze`. It is off by default and has no access to the model volume.
+
+```bash
+docker compose --profile simulator up --no-build --no-deps --detach simulator
+docker compose --profile simulator logs --follow simulator
+docker compose --profile simulator stop simulator
+```
+
+`--no-deps` leaves the running API unchanged. The simulator waits when the API is not ready or its key is missing, and it continues without a restart. Export `MACHINEGUARD_IMAGE` first when you run a published image.
+
+| Variable | Default | Values |
+| --- | --- | --- |
+| `MACHINEGUARD_SIMULATOR_SCENARIO` | `mixed` | `normal`, `tool-wear`, `overheating`, or `mixed` |
+| `MACHINEGUARD_SIMULATOR_MACHINES` | `4` | 1 to 12 |
+| `MACHINEGUARD_SIMULATOR_INTERVAL` | `5` | Seconds between two readings of one machine, 1 to 3600 |
+
+Keep the total below 600 readings per minute, or the request limit rejects some of them. A cycle has 48 readings. Sensor noise uses a fixed seed, so the same settings repeat the same readings. The API keeps the newest 20,000 simulated predictions and removes older ones without an outcome. It never removes other predictions.
+
 ## Verify and troubleshoot
 
 ```bash

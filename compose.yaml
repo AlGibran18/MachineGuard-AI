@@ -87,6 +87,22 @@ services:
       retries: 12
       start_period: 15s
 
+  # Optional demo traffic. The readings are synthetic and marked as simulated in the history and the dashboard.
+  simulator:
+    <<: *hardened
+    image: *demo-image
+    pull_policy: never
+    profiles: [simulator]
+    environment:
+      MACHINEGUARD_API_URL: http://api:8000
+      MACHINEGUARD_API_KEY_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/clients/simulator}"
+    command: [python, -m, src.simulator, --scenario, "${MACHINEGUARD_SIMULATOR_SCENARIO:-mixed}", --machines, "${MACHINEGUARD_SIMULATOR_MACHINES:-4}", --interval, "${MACHINEGUARD_SIMULATOR_INTERVAL:-5}"]
+    volumes:
+      - client-keys:/access/clients:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
   staging-api:
     <<: *hardened
     image: *demo-image

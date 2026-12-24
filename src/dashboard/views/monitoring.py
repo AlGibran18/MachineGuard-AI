@@ -4,7 +4,7 @@ import streamlit as st
 
 from src.api.schemas import DeploymentResponse, DriftReport, QualityReport
 from src.dashboard import client as api
-from src.dashboard.components import card, kpi, page_header, require_api, services_table, short_id
+from src.dashboard.components import card, kpi, page_header, require_api, services_table, short_id, simulated_notice
 from src.dashboard.trends import drift_chart, drift_table, latency_chart, request_chart
 
 
@@ -51,6 +51,7 @@ def show_drift(report: DriftReport | None, error: str | None) -> None:
         st.info(f"Insufficient data. The served model has {report.predictions:,} of the {report.minimum_predictions:,} "
                 "predictions needed for a comparison.")
         return
+    simulated_notice(report.simulated_predictions, report.predictions, "compared predictions")
     table = drift_table(report)
     st.altair_chart(drift_chart(table), width="stretch")
     st.caption(

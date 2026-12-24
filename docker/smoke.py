@@ -47,7 +47,7 @@ def main() -> None:
     entrypoint = Path(__file__).resolve().parents[1] / "src" / "dashboard" / "app.py"
     dashboard = AppTest.from_file(str(entrypoint), default_timeout=20).run()
     assert "API online" in badges(dashboard)
-    for page in ("history", "monitoring", "registry", "analysis"):
+    for page in ("history", "batch", "machines", "monitoring", "registry", "analysis"):
         dashboard.switch_page(f"views/{page}.py").run()
         assert not dashboard.exception and not dashboard.error, page
         # The registry page must point out a champion that is not deployed. No other warning is expected.

@@ -11,7 +11,8 @@ pytest.importorskip("pydantic")
 from src.api.schemas import AnomalyResponse, FeedbackRequest, PredictionRequest, PredictionResponse
 from src.export_feedback import export_feedback
 from src.features.schema import FEATURE_COLUMNS, TARGET_COLUMN
-from src.monitoring.feedback import ANOMALY_COLUMNS, FeedbackStore
+from src.monitoring import feedback
+from src.monitoring.feedback import ANOMALY_COLUMNS, ORIGIN_COLUMNS, FeedbackConflict, FeedbackStore
 
 
 def test_export_feedback_separates_sources_and_preserves_model_lineage(tmp_path):
@@ -69,7 +70,7 @@ def test_export_excludes_prediction_ids_and_predictor_groups(tmp_path):
                         exclude_prediction_ids={record.prediction_id for record in [*duplicates, id_match, independent]})
 
 
-def test_history_from_an_earlier_release_gains_anomaly_columns(tmp_path):
+def test_history_from_an_earlier_release_gains_its_new_columns(tmp_path):
     path = tmp_path / "predictions.sqlite3"
     store = FeedbackStore(path)
     store.initialize()
@@ -78,7 +79,8 @@ def test_history_from_an_earlier_release_gains_anomaly_columns(tmp_path):
     prediction = PredictionResponse(failure_probability=0.75, alert=True, decision_threshold=0.5, model_run_id="run-a")
     earlier = store.record(readings, prediction)
     with closing(sqlite3.connect(path)) as connection, connection:
-        for column in ANOMALY_COLUMNS:
+        connection.execute("DROP INDEX predictions_machine")
+        for column in (*ANOMALY_COLUMNS, *ORIGIN_COLUMNS):
             connection.execute(f"ALTER TABLE predictions DROP COLUMN {column}")
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -91,3 +93,24 @@ def test_history_from_an_earlier_release_gains_anomaly_columns(tmp_path):
     assert (latest.anomaly_threshold, latest.detector_version, latest.detector_run_id) == (0.6, "1", "run-d")
     assert store.get(earlier.prediction_id) == first and first.detector_run_id is None
     assert (first.prediction_id, first.anomaly_score, first.is_anomaly) == (earlier.prediction_id, None, None)
+    assert (first.source, first.machine_id, latest.source) == (None, None, "api")
+    assert first.readings == readings and store.history(10, 0, source="api").total == 1
+
+
+def test_simulated_history_is_limited_without_removing_other_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(feedback, "SIMULATED_ROWS", 5)
+    monkeypatch.setattr(feedback, "PRUNE_INTERVAL", 10)
+    store = FeedbackStore(tmp_path / "predictions.sqlite3")
+    store.initialize()
+    readings = PredictionRequest(machine_type="L", air_temperature_k=300.0, process_temperature_k=310.0,
+                                 rotational_speed_rpm=1350, torque_nm=40.0, tool_wear_min=100)
+    prediction = PredictionResponse(failure_probability=0.75, alert=True, decision_threshold=0.5, model_run_id="run-a")
+    manual = store.record(readings, prediction, source="manual")
+    kept = store.record(readings, prediction, source="simulator", machine_id="Normal-01")
+    with pytest.raises(FeedbackConflict, match="only demo outcomes"):
+        store.label(kept.prediction_id, FeedbackRequest(actual_failure=1, feedback_source="observed"))
+    store.label(kept.prediction_id, FeedbackRequest(actual_failure=1, feedback_source="demo"))
+    for _ in range(18):
+        store.record(readings, prediction, source="simulator", machine_id="Normal-01")
+    assert store.history(1, 0, source="simulator").total == 6 + 1
+    assert store.get(manual.prediction_id) and store.get(kept.prediction_id)

@@ -6,6 +6,7 @@ from src.api.schemas import PredictionRecord
 from src.dashboard import client as api
 from src.dashboard.components import (
     card, feedback_notice, kpi, open_selected, page_header, prediction_table, recent_activity, require_api, selection_key, short_id,
+    simulated_notice,
 )
 from src.dashboard.trends import score_chart, score_table
 
@@ -35,6 +36,7 @@ with api.create_client() as client:
         st.stop()
 
     items = history.items
+    simulated_notice(sum(item.source == "simulator" for item in items), len(items), "predictions in view")
     count, alerts = len(items), sum(item.alert for item in items)
     checked = sum(item.is_anomaly is not None for item in items)
     anomalies = sum(bool(item.is_anomaly) for item in items)

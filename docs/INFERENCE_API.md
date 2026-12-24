@@ -23,7 +23,7 @@ Registry-driven deployments additionally return `model_version` as a string in b
 
 ## Keys and limits
 
-Every client can send 600 requests per minute with bodies of up to 16 KB. The API answers `429` or `413` above these limits. If API keys are turned on, send one in the `X-API-Key` header. Predictions and feedback need an `operator` key. [API security](API_SECURITY.md)
+Every client can send 600 requests per minute with bodies of up to 16 KB. A batch can use 256 KB and counts as 10 requests. The API answers `429` or `413` above these limits. If API keys are turned on, send one in the `X-API-Key` header. Predictions and feedback need an `operator` key. [API security](API_SECURITY.md)
 
 ## Predict from one observation
 
@@ -142,6 +142,17 @@ This is the reference response with identifiers replaced and the last seven cont
 }
 ```
 
+### Label the source
+
+`/analyze` accepts two optional query parameters. They label the stored prediction and never reach the model.
+
+| Parameter | Values |
+| --- | --- |
+| `source` | `api` (default), `manual`, `csv`, or `simulator` |
+| `machine_id` | Up to 40 letters, numbers, spaces, dots, hyphens, or underscores, starting with a letter or number |
+
+The label comes from the client, so use it to sort predictions and not as proof of their origin. `GET /machines` returns the newest prediction and recent scores of each simulated machine.
+
 ### Read the explanation
 
 Contributions are in log-odds. `base_margin` plus all contributions equals `raw_margin`, and the logistic function converts `raw_margin` to `failure_probability`. A positive value raises the model output for this observation. It does not identify the physical cause of a failure.
@@ -161,9 +172,34 @@ Every explanation is checked against its margin and the served score. If a check
 
 The anomaly score measures how unusual the readings are relative to AI4I training rows without recorded failures. It is not a failure probability, and it can disagree with the failure alert. [Threshold and validation overlap](../reports/ISOLATION_FOREST_VALIDATION.md)
 
+## Analyze many observations
+
+`POST /analyze/batch` accepts 1 to 500 observations. Each one has the six readings and an optional `machine_id`.
+
+```bash
+curl -sS http://127.0.0.1:8000/analyze/batch \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "observations": [
+      {"machine_id": "Press-02", "machine_type": "M", "air_temperature_k": 303.4, "process_temperature_k": 311.7,
+       "rotational_speed_rpm": 1353, "torque_nm": 44.1, "tool_wear_min": 192}
+    ],
+    "save": false
+  }'
+```
+
+`items` keeps the order of the request. Each item has the failure score, alert, anomaly score, anomaly flag, and `leading`, the contribution with the largest absolute value. Use `GET /predictions/{prediction_id}` for all contributions of a saved row.
+
+- One invalid observation rejects the whole request with HTTP `422`. The dashboard checks a file row by row before it sends a request.
+- `save` stores all rows with the source `csv`, or none if the database write fails. The default is `false`.
+- A missing detector or an unverified explanation leaves its fields null. The failure scores remain available.
+- Only the benchmark API on port `8000` offers this route. Staging, production, and the canary gateway do not.
+
+On 4 shared CPUs, a batch of 500 rows took a median of 34 ms. One `/analyze` request took 34 ms at p50 in the same run, so a batch avoids almost all of the cost per request. The [serving audit](../reports/SYSTEM_AUDIT.md) compares every batch value with the single responses.
+
 ## Read the drift report
 
-`GET /drift` compares the newest 500 predictions of the loaded model with the 7,000 AI4I training rows. It returns `insufficient_data` until the model has 100 stored predictions.
+`GET /drift` compares the newest 500 predictions of the loaded model with the 7,000 AI4I training rows. It returns `insufficient_data` until the model has 100 stored predictions. `simulated_predictions` counts those that come from the simulator.
 
 | Field | Meaning |
 | --- | --- |

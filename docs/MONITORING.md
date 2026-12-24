@@ -80,6 +80,8 @@ docker compose --profile monitoring logs --follow alert-webhook
 
 ## Replay demo traffic
 
+This check sends three fixed requests. For continuous traffic in the charts, start the [simulator](DOCKER_COMPOSE.md#simulate-machines), and stop it before you run this check.
+
 Run the check while the demo is idle so the measured count changes correspond to its three requests.
 
 ```bash
