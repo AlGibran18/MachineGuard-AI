@@ -9,9 +9,11 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from src import simulator
+from src.access_keys import KEY_HEADER, create_key
 from src.api import app as serving
 from src.api.analysis import analyze_batch
 from src.api.security import BATCH_COST, MAX_BATCH_BYTES, RateLimiter
+from src.api.schemas import GUEST_BATCH_ROWS
 from src.anomaly.artifacts import ReferenceDetector
 from src.anomaly.isolation_forest import fit_isolation_forest
 from src.features.preprocessing import DataPartition
@@ -121,3 +123,26 @@ def test_simulator_keeps_its_place_and_reports_a_problem_once(caplog):
     assert machine.step == 2
     assert [item.message for item in caplog.records if item.name == "machineguard.simulator"] == [
         "The API returned HTTP 503. The simulator tries again every 0 seconds.", "The API accepts readings again."]
+
+
+def test_a_guest_key_analyzes_but_never_stores(configured_model, tmp_path, monkeypatch):  # noqa: F811
+    keys = tmp_path / "keys.json"
+    guest, operator = ({KEY_HEADER: create_key(keys, role, role)} for role in ("guest", "operator"))
+    monkeypatch.setenv("MACHINEGUARD_API_KEYS_FILE", str(keys))
+    with TestClient(serving.create_app()) as api:
+        def post(path, body, headers=guest, **params):
+            return api.post(path, json=body, headers=headers, params=params)
+
+        single = post("/analyze", EXAMPLE, save=False)
+        assert single.status_code == 200 and "prediction_id" not in single.json()["prediction"]
+        stored = post("/analyze", EXAMPLE, operator).json()["prediction"]
+        assert single.json()["prediction"]["failure_probability"] == stored["failure_probability"]
+        assert post("/analyze/batch", {"observations": [EXAMPLE] * GUEST_BATCH_ROWS}).status_code == 200
+        assert post("/analyze/batch", {"observations": [EXAMPLE] * (GUEST_BATCH_ROWS + 1)}).status_code == 413
+        assert post("/analyze/batch", {"observations": [EXAMPLE], "save": True}).status_code == 403
+        feedback = {"actual_failure": 1, "feedback_source": "demo"}
+        for path, body in (("/analyze", EXAMPLE), ("/predict", EXAMPLE), ("/explain", EXAMPLE),
+                           (f"/predictions/{stored['prediction_id']}/feedback", feedback)):
+            assert post(path, body).status_code == 403
+        history = api.get("/predictions", headers=guest).json()
+        assert history["total"] == 1 and history["items"][0]["actual_failure"] is None

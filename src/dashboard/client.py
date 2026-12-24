@@ -2,6 +2,7 @@
 
 import math
 import os
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -11,11 +12,13 @@ import httpx
 from prometheus_client.parser import text_string_to_metric_families
 from pydantic import TypeAdapter
 
-from src.access_keys import client_headers
+from src.access_keys import GUEST_KEY_FILE, client_headers
 from src.api.schemas import (
     AnalysisResponse, BatchObservation, BatchRequest, BatchResponse, DeploymentResponse, DriftReport, FeedbackRequest,
     HealthResponse, MachineStatus, PredictionDetail, PredictionHistory, PredictionRecord, QualityReport, SourcePromotion, VersionDetail,
 )
+from src.api.security import BATCH_COST, BATCH_PATH, OPEN_PATHS
+from src.dashboard import access
 
 
 FIELD_LABELS = {
@@ -92,7 +95,20 @@ class DashboardAPIError(Exception):
     """A user-facing error from the dashboard's API connection."""
 
 
+def _limit_visitor(visitor: str) -> Callable[[httpx.Request], None]:
+    """Give every visitor an own allowance, because all guests share one API key."""
+    limiter = access.visitor_limiter()
+
+    def check(request: httpx.Request) -> None:
+        path = request.url.path
+        if path not in OPEN_PATHS and limiter.wait(visitor, BATCH_COST if path == BATCH_PATH else 1):
+            raise DashboardAPIError("You have sent many requests. Wait a minute, then try again.")
+
+    return check
+
+
 def create_client() -> httpx.Client:
+    """Connect with the key of the dashboard, or with the guest key for a public visitor."""
     try:
         url = httpx.URL(os.getenv("MACHINEGUARD_API_URL", "http://127.0.0.1:8000"))
     except httpx.InvalidURL as error:
@@ -100,10 +116,14 @@ def create_client() -> httpx.Client:
     if url.scheme not in ("http", "https") or not url.host:
         raise DashboardAPIError("Set MACHINEGUARD_API_URL to a valid HTTP or HTTPS URL.")
     try:
-        headers = client_headers()
+        guest = not access.can_write()
+        headers = client_headers(GUEST_KEY_FILE) if guest else client_headers()
+        if guest and not headers:
+            raise ValueError("A public dashboard needs a guest key.")
     except (OSError, ValueError) as error:
         raise DashboardAPIError("The API key of the dashboard could not be read. Check the key file on the server.") from error
-    return httpx.Client(base_url=url, timeout=5.0, headers=headers)
+    hooks = {"request": [_limit_visitor(access.visitor_address())]} if guest else {}
+    return httpx.Client(base_url=url, timeout=5.0, headers=headers, event_hooks=hooks)
 
 
 def _rejected_fields(response: httpx.Response) -> str:
@@ -141,10 +161,10 @@ def check_health(client: httpx.Client) -> HealthResponse:
         raise DashboardAPIError("The prediction API is unavailable. Check that FastAPI is running, then refresh.") from error
 
 
-def analyze(client: httpx.Client, readings: dict[str, str | int | float]) -> AnalysisResponse:
+def analyze(client: httpx.Client, readings: dict[str, str | int | float], save: bool = True) -> AnalysisResponse:
     """Request the prediction, its explanation, and the anomaly result in one call."""
     try:
-        response = client.post("/analyze", params={"source": "manual"}, json=readings)
+        response = client.post("/analyze", params={"source": "manual", "save": save}, json=readings)
     except httpx.TimeoutException as error:
         raise DashboardAPIError("The prediction request timed out. Try again.") from error
     except (httpx.RequestError, httpx.InvalidURL) as error:

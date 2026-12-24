@@ -11,8 +11,9 @@ SERVICES = COMPOSE["services"]
 APPLICATION = {name: service for name, service in SERVICES.items() if service["image"] == COMPOSE["x-demo-image"]}
 
 
-def test_published_ports_are_limited_to_the_host_loopback_interface():
+def test_only_the_https_proxy_publishes_ports_beyond_the_host():
     ports = {name: service["ports"] for name, service in SERVICES.items() if "ports" in service}
+    assert {port.rpartition(":")[2] for port in ports.pop("proxy")} == {"80", "443"}
     assert set(ports) == {"dashboard", "staging-api", "canary-api", "prometheus", "grafana", "alertmanager"}
     assert all(port.startswith("127.0.0.1:") for published in ports.values() for port in published)
 
@@ -66,3 +67,17 @@ def test_api_services_hold_key_digests_and_only_clients_hold_keys():
         assert SERVICES[name]["environment"]["MACHINEGUARD_API_KEYS_FILE"] == (
             "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/api/keys.json}")
         assert SERVICES[name]["environment"]["MACHINEGUARD_REQUESTS_PER_MINUTE"] == "${MACHINEGUARD_REQUESTS_PER_MINUTE:-600}"
+
+
+def test_the_public_proxy_is_optional_and_reaches_only_the_dashboard():
+    proxy = SERVICES["proxy"]
+    assert proxy["profiles"] == ["public"] and proxy["read_only"] is True
+    assert proxy["cap_drop"] == ["ALL"] and proxy["cap_add"] == ["NET_BIND_SERVICE"]
+    assert proxy["security_opt"] == ["no-new-privileges:true"]
+    assert proxy["networks"] == ["edge"]
+    assert {name for name, service in SERVICES.items() if "edge" in service.get("networks", [])} == {"proxy", "dashboard"}
+    caddyfile = (ROOT / "docker" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+    assert re.findall(r"reverse_proxy (\S+)", caddyfile) == ["dashboard:8501"]
+    # The variable that serves the domain also turns on guest mode, so neither works without the other.
+    for name in ("proxy", "dashboard"):
+        assert SERVICES[name]["environment"]["MACHINEGUARD_PUBLIC_DOMAIN"] == "${MACHINEGUARD_PUBLIC_DOMAIN:-}"

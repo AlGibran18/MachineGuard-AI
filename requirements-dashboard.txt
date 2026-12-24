@@ -6,6 +6,7 @@ anyio==4.16.0
     # via
     #   -c requirements-mlflow.txt
     #   -c requirements.txt
+    #   httpx
     #   starlette
     #   streamlit
 attrs==26.1.0
@@ -14,11 +15,20 @@ attrs==26.1.0
     #   -c requirements.txt
     #   jsonschema
     #   referencing
+authlib==1.10.0
+    # via streamlit
 certifi==2026.11.20
     # via
     #   -c requirements-mlflow.txt
     #   -c requirements.txt
+    #   httpcore
+    #   httpx
     #   requests
+cffi==2.1.1 ; platform_python_implementation != 'PyPy'
+    # via
+    #   -c requirements-mlflow.txt
+    #   -c requirements.txt
+    #   cryptography
 charset-normalizer==3.5.3
     # via
     #   -c requirements-mlflow.txt
@@ -29,16 +39,31 @@ click==8.5.1
     #   -c requirements-mlflow.txt
     #   streamlit
     #   uvicorn
+cryptography==50.0.2
+    # via
+    #   -c requirements-mlflow.txt
+    #   authlib
+    #   joserfc
 h11==0.16.0
     # via
     #   -c requirements-mlflow.txt
     #   -c requirements.txt
+    #   httpcore
     #   uvicorn
+httpcore==1.0.9
+    # via
+    #   -c requirements.txt
+    #   httpx
+httpx==0.29.0
+    # via
+    #   -c requirements.txt
+    #   streamlit
 idna==3.22
     # via
     #   -c requirements-mlflow.txt
     #   -c requirements.txt
     #   anyio
+    #   httpx
     #   requests
 itsdangerous==2.2.0
     # via
@@ -50,6 +75,8 @@ jinja2==3.1.6
     #   -c requirements.txt
     #   altair
     #   pydeck
+joserfc==1.8.0
+    # via authlib
 jsonschema==4.26.0
     # via
     #   -c requirements.txt
@@ -99,6 +126,11 @@ pyarrow==26.0.1
     # via
     #   -c requirements-mlflow.txt
     #   streamlit
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+    # via
+    #   -c requirements-mlflow.txt
+    #   -c requirements.txt
+    #   cffi
 pydeck==0.9.4
     # via streamlit
 python-dateutil==4.0.0
@@ -137,6 +169,7 @@ typing-extensions==4.16.0
     #   -c requirements.txt
     #   altair
     #   anyio
+    #   authlib
     #   referencing
     #   starlette
     #   streamlit

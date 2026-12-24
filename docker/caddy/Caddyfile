@@ -1,0 +1,24 @@
+# The only public entry point. Caddy obtains and renews the certificate of the domain.
+{
+	admin off
+	skip_install_trust
+}
+
+{$MACHINEGUARD_PUBLIC_DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "frame-ancestors 'none'"
+		Permissions-Policy "camera=(), geolocation=(), microphone=()"
+		-Server
+	}
+	# Uploads are limited to 1 MB in the dashboard. The margin covers the form encoding.
+	request_body {
+		max_size 2MB
+	}
+	respond /_stcore/metrics 404
+	# Caddy replaces X-Forwarded-For from visitors with the address of their connection.
+	reverse_proxy dashboard:8501
+}

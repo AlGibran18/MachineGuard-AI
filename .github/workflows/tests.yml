@@ -184,6 +184,10 @@ jobs:
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
         run: bash docker/access_smoke.sh
+      - name: Verify HTTPS, guest access, and private services of a public dashboard
+        env:
+          MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}
+        run: bash docker/public_smoke.sh
       - name: Verify staging, canary rollout, and final model promotion with API keys
         env:
           MACHINEGUARD_IMAGE: ${{ steps.candidate.outputs.image }}

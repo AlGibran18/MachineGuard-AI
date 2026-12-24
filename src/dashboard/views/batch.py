@@ -4,8 +4,8 @@ from hashlib import sha256
 
 import streamlit as st
 
-from src.api.schemas import MAX_BATCH_ROWS
-from src.dashboard import client as api
+from src.api.schemas import GUEST_BATCH_ROWS, MAX_BATCH_ROWS
+from src.dashboard import access, client as api
 from src.dashboard.batch import MAX_FILE_MB, SAMPLE, BatchFile, BatchFileError, export_csv, parse_csv, result_table
 from src.dashboard.components import TABLE_COLUMNS, card, kpi, page_header, require_api
 
@@ -21,27 +21,31 @@ def show_file(file: BatchFile) -> None:
 
 page_header("Batch Analysis", "Upload readings of many machines and see which ones to inspect first.")
 require_api()
+may_save = access.can_write()
+max_rows = MAX_BATCH_ROWS if may_save else GUEST_BATCH_ROWS
 
 upload, notes = st.columns([3, 2])
 with upload, card("batch_upload", "Upload a CSV file", height="stretch"):
     uploaded = st.file_uploader("CSV file", type="csv", max_upload_size=MAX_FILE_MB, key="batch_file",
-                                help=f"UTF-8, up to {MAX_BATCH_ROWS} rows and {MAX_FILE_MB} MB")
+                                help=f"UTF-8, up to {max_rows} rows and {MAX_FILE_MB} MB")
     file = failure = None
     if uploaded is not None:
         try:
-            file = parse_csv(uploaded.getvalue())
+            file = parse_csv(uploaded.getvalue(), max_rows)
         except BatchFileError as error:
             failure = str(error)
     if failure:
         st.error(failure)
     if file is not None:
         show_file(file)
-    save = st.checkbox("Save the results to the prediction history", help="Saved rows also enter the drift report.")
+    save = may_save and st.checkbox("Save the results to the prediction history", help="Saved rows also enter the drift report.")
+    if not may_save:
+        st.caption("Guest results are not saved. Download them to keep a copy.")
     submitted = st.button("Analyze file", type="primary", icon=":material/play_arrow:", width="stretch",
                           disabled=file is None or not file.observations)
 with notes, card("batch_format", "File format", height="stretch"):
     st.markdown(
-        f"- One row for each observation, up to {MAX_BATCH_ROWS} rows\n"
+        f"- One row for each observation, up to {max_rows} rows\n"
         "- Six reading columns, named as in the sample or in the AI4I dataset\n"
         "- An optional `machine_id` column names the machine\n"
         "- Comma or semicolon separated. Semicolon files can use a decimal comma"

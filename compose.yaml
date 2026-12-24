@@ -6,6 +6,9 @@ x-hardened: &hardened
   security_opt: ["no-new-privileges:true"]
   read_only: true
   tmpfs: [/tmp]
+  logging: &limited-logs
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
 
 services:
   prepare-model:
@@ -38,6 +41,7 @@ services:
     <<: *hardened
     image: *demo-image
     build: .
+    restart: "${MACHINEGUARD_RESTART:-no}"
     labels:
       io.machineguard.demo.model-run: "${MACHINEGUARD_DEMO_RUN_ID:-}"
       io.machineguard.demo.model-version: "${MACHINEGUARD_DEMO_MODEL_VERSION:-}"
@@ -65,7 +69,11 @@ services:
     <<: *hardened
     image: *demo-image
     pull_policy: never
+    restart: "${MACHINEGUARD_RESTART:-no}"
     environment:
+      # A domain turns on guest mode. Only the owner in the secrets file can then store data.
+      MACHINEGUARD_PUBLIC_DOMAIN: "${MACHINEGUARD_PUBLIC_DOMAIN:-}"
+      MACHINEGUARD_GUEST_KEY_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/clients/guest}"
       MACHINEGUARD_API_URL: http://api:8000
       MACHINEGUARD_API_KEY_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/clients/dashboard}"
       MACHINEGUARD_STAGING_URL: http://staging-api:8001
@@ -75,6 +83,8 @@ services:
     command: [python, -m, streamlit, run, src/dashboard/app.py, --server.headless, "true", --server.address, "0.0.0.0", --server.port, "8501", --browser.gatherUsageStats, "false"]
     volumes:
       - client-keys:/access/clients:ro
+      - "${MACHINEGUARD_DASHBOARD_SECRETS:-/dev/null}:/app/.streamlit/secrets.toml:ro"
+    networks: [default, edge]
     depends_on:
       api:
         condition: service_healthy
@@ -93,6 +103,7 @@ services:
     image: *demo-image
     pull_policy: never
     profiles: [simulator]
+    restart: "${MACHINEGUARD_RESTART:-no}"
     environment:
       MACHINEGUARD_API_URL: http://api:8000
       MACHINEGUARD_API_KEY_FILE: "${MACHINEGUARD_REQUIRE_API_KEYS:+/access/clients/simulator}"
@@ -102,6 +113,38 @@ services:
     depends_on:
       api:
         condition: service_healthy
+
+  # Optional HTTPS entry point. It shares a network only with the dashboard, so it cannot reach the APIs.
+  proxy:
+    image: caddy:2.11.9-alpine
+    profiles: [public]
+    restart: "${MACHINEGUARD_RESTART:-no}"
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    logging: *limited-logs
+    environment:
+      MACHINEGUARD_PUBLIC_DOMAIN: "${MACHINEGUARD_PUBLIC_DOMAIN:-}"
+      GOMEMLIMIT: 96MiB
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    networks: [edge]
+    depends_on:
+      dashboard:
+        condition: service_healthy
+    ports:
+      - "${MACHINEGUARD_HTTP_PORT:-80}:80"
+      - "${MACHINEGUARD_HTTPS_PORT:-443}:443"
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, "443"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
 
   staging-api:
     <<: *hardened
@@ -185,6 +228,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.17.0
     profiles: [monitoring]
+    restart: "${MACHINEGUARD_RESTART:-no}"
     command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus]
     depends_on:
       api:
@@ -207,6 +251,7 @@ services:
   grafana:
     image: grafana/grafana:13.4.0
     profiles: [monitoring]
+    restart: "${MACHINEGUARD_RESTART:-no}"
     depends_on:
       prometheus:
         condition: service_healthy
@@ -232,6 +277,7 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.35.1
     profiles: [monitoring]
+    restart: "${MACHINEGUARD_RESTART:-no}"
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
@@ -256,6 +302,7 @@ services:
     image: *demo-image
     pull_policy: never
     profiles: [monitoring]
+    restart: "${MACHINEGUARD_RESTART:-no}"
     command: [python, -m, uvicorn, "alert_webhook:app", --host, 0.0.0.0, --port, "8080", --no-access-log]
     volumes:
       - ./monitoring/alertmanager/webhook.py:/app/alert_webhook.py:ro
@@ -272,3 +319,8 @@ volumes:
   client-keys:
   prometheus-data:
   alertmanager-data:
+  proxy-data:
+  proxy-config:
+
+networks:
+  edge:

@@ -75,7 +75,7 @@ def convert(name: str, text: str, decimal_comma: bool) -> str | float | int | No
     return int(value) if name in INTEGERS and value.is_integer() else value
 
 
-def parse_csv(content: bytes) -> BatchFile:
+def parse_csv(content: bytes, max_rows: int = MAX_BATCH_ROWS) -> BatchFile:
     """Validate each row separately, so one bad row does not stop the others. Row numbers match a spreadsheet."""
     try:
         text = content.decode("utf-8-sig")
@@ -96,8 +96,8 @@ def parse_csv(content: bytes) -> BatchFile:
     columns = read_header(header[1])
     if not data:
         raise BatchFileError("The file has a header but no rows.")
-    if len(data) > MAX_BATCH_ROWS:
-        raise BatchFileError(f"The file has {len(data):,} rows. Split it into files of up to {MAX_BATCH_ROWS} rows.")
+    if len(data) > max_rows:
+        raise BatchFileError(f"The file has {len(data):,} rows. Split it into files of up to {max_rows} rows.")
 
     result = BatchFile(ignored=[cell.strip() for index, cell in enumerate(header[1]) if index not in columns and cell.strip()])
     for number, cells in data:

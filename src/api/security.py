@@ -23,6 +23,8 @@ MAX_BODY_BYTES = 16 * 1024
 BATCH_PATH = "/analyze/batch"
 MAX_BATCH_BYTES = 256 * 1024
 BATCH_COST = 10
+# Guest keys belong to public visitors. They can request results but never store them.
+GUEST_PATHS = ("/analyze", BATCH_PATH)
 MAX_TRACKED_CLIENTS = 10_000
 # Health checks and Prometheus scrapes work without a key. They return no readings or predictions.
 OPEN_PATHS = ("/health", "/metrics")
@@ -42,6 +44,7 @@ class Rejection:
 
 INVALID_KEY = Rejection(401, "invalid_key", f"A valid {KEY_HEADER} header is required.", {"WWW-Authenticate": "ApiKey"})
 FORBIDDEN = Rejection(403, "forbidden", "This key can only read. Use an operator key.")
+GUEST_FORBIDDEN = Rejection(403, "forbidden", "A guest key cannot change stored data.")
 KEYS_UNAVAILABLE = Rejection(503, "keys_unavailable", "API keys are temporarily unavailable.")
 # The rest of the oversized body is never read, so the connection cannot be reused.
 TOO_LARGE = Rejection(413, "too_large", "The request body is too large.", {"Connection": "close"})
@@ -96,8 +99,11 @@ class RateLimiter:
 
 
 def client_address(scope: Scope) -> str:
-    """Return the client address. IPv6 clients share the limit of their /64 network."""
-    host = scope["client"][0] if scope.get("client") else "unknown"
+    return network_address(scope["client"][0] if scope.get("client") else "unknown")
+
+
+def network_address(host: str) -> str:
+    """Return the address that identifies a client. IPv6 clients share the limit of their /64 network."""
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
@@ -120,7 +126,7 @@ class AccessPolicy:
             logger.warning("API keys are off. Keep this API on a trusted network.")
         return policy
 
-    def check(self, scope: Scope) -> tuple[Rejection | None, str]:
+    def check(self, scope: Scope, guest_paths: tuple[str, ...] = ()) -> tuple[Rejection | None, str]:
         """Return the rejection, if any, and the client name for the log."""
         client, limit, denied = client_address(scope), None, None
         if self.store is not None:
@@ -135,8 +141,13 @@ class AccessPolicy:
             else:
                 # The prefix keeps key names and addresses in separate buckets.
                 client, limit = f"key {record.name}", record.requests_per_minute
-                if record.role != "operator" and scope["method"] not in READ_METHODS:
+                changes = scope["method"] not in READ_METHODS
+                if record.role == "viewer" and changes:
                     denied = FORBIDDEN
+                elif record.role == "guest":
+                    scope.setdefault("state", {})["guest"] = True
+                    if changes and scope["path"] not in guest_paths:
+                        denied = GUEST_FORBIDDEN
         # Rejected keys also use up requests, which slows down guessing.
         wait = self.limiter.wait(client, limit, BATCH_COST if scope["path"] == BATCH_PATH else 1)
         if wait:
@@ -165,15 +176,17 @@ async def read_body(scope: Scope, receive: Receive) -> list[Message] | None:
 class SecurityMiddleware:
     """Check every request before the application reads its body. The policy is loaded at startup."""
 
-    def __init__(self, app: ASGIApp, on_reject: Callable[[Scope, str], None] | None = None) -> None:
-        self.app, self.on_reject = app, on_reject
+    def __init__(
+        self, app: ASGIApp, on_reject: Callable[[Scope, str], None] | None = None, guest_paths: tuple[str, ...] = (),
+    ) -> None:
+        self.app, self.on_reject, self.guest_paths = app, on_reject, guest_paths
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["path"] in OPEN_PATHS:
             await self.app(scope, receive, send)
             return
         policy: AccessPolicy = scope["app"].state.security
-        rejection, client = policy.check(scope)
+        rejection, client = policy.check(scope, self.guest_paths)
         messages = None
         if rejection is None:
             messages = await read_body(scope, receive)

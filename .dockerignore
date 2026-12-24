@@ -16,3 +16,4 @@
 !docker/analysis_smoke.py
 !docker/access_smoke.py
 !docker/simulator_smoke.py
+!docker/public_smoke.py

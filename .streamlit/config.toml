@@ -3,6 +3,10 @@
 serverAddress = "localhost"
 gatherUsageStats = false
 
+# A full memory cleanup after every run took most of the CPU time of the live view. Python still cleans up by itself.
+[runner]
+postScriptGC = false
+
 [client]
 toolbarMode = "viewer"
 

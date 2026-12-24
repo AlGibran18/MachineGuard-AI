@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import streamlit as st
 
 from src.api.schemas import MachineStatus
-from src.dashboard import client as api
+from src.dashboard import access, client as api
 from src.dashboard.components import LABEL_COLORS, anomaly_label, card, decision_label, kpi, page_header, require_api
 from src.dashboard.trends import machine_chart
 
@@ -25,6 +25,12 @@ def describe_age(seconds: float) -> str:
         if seconds >= size:
             return f"{int(seconds // size)} {unit} ago"
     return f"{int(seconds)} s ago"
+
+
+@st.cache_data(ttl=60, max_entries=100, show_spinner=False)
+def chart_specification(prediction_id: str, _machine: MachineStatus) -> dict:
+    """Build each chart once per reading and share it, because all viewers see the same machines."""
+    return machine_chart(_machine).to_dict()
 
 
 def show_machine(machine: MachineStatus, seconds: float) -> None:
@@ -48,7 +54,7 @@ def show_machine(machine: MachineStatus, seconds: float) -> None:
                 f"{values.rotational_speed_rpm:,} rpm · {values.torque_nm:.1f} Nm · Tool wear {values.tool_wear_min} min  \n"
                 f"Last reading {describe_age(seconds)}"
             )
-        st.altair_chart(machine_chart(machine), width="stretch")
+        st.vega_lite_chart(spec=chart_specification(latest.prediction_id, machine), width="stretch")
         st.page_link("views/history.py", label="Open its predictions", icon=":material/arrow_forward:",
                      query_params={"machine": machine.machine_id})
 
@@ -60,6 +66,9 @@ def live_view() -> None:
             machines = api.machine_status(client)
     except api.DashboardAPIError as error:
         st.warning(str(error))
+        return
+    if not machines and access.is_public():
+        st.info("The simulated machines are not running right now. Please come back later.")
         return
     if not machines:
         st.info("No simulated machine has sent readings yet. Start the simulator to see them here.")
