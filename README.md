@@ -151,7 +151,7 @@ The [demo guide](docs/DEMO.md) has four observations with different outcomes, a 
 - **Tests.** Every pull request runs more than 300 Python tests and compares all 1,500 served validation results with the saved model. The batch route must return exactly the same values.
 - **Full lifecycle in CI.** The pipeline starts the real containers and runs registry deployment, staging, canary, promotion, rollback, and disaster recovery.
 - **Supply chain.** Release images have a vulnerability audit, an SBOM, and signed provenance. A Critical finding with an available fix stops the release.
-- **API security.** Keys with two roles, a rate limit, and a body size limit protect all four APIs. CI runs the staging, canary, and promotion test with keys turned on.
+- **API security.** Keys with three roles, a rate limit, and a body size limit protect all four APIs. CI runs the staging, canary, and promotion test with keys turned on.
 - **Alerts.** CI stops the API and checks that the alert fires, reaches its receiver, and resolves.
 
 ## Limitations
@@ -160,7 +160,7 @@ The [demo guide](docs/DEMO.md) has four observations with different outcomes, a 
 - **Simulated machines.** The live view shows generated readings. It is not connected to real sensors.
 - **Small test sample.** With 51 failures, one changed detection moves recall by about two percentage points. Failure scores have not been calibrated.
 - **No anomaly labels.** An anomaly flag shows distance from the training data and does not confirm a fault.
-- **No HTTPS or user accounts.** API keys, roles, and request limits are built in, but encryption needs a reverse proxy and the dashboard has no login. Published ports bind to the loopback interface.
+- **One server, one owner.** The dashboard can be [published with HTTPS](docs/ONLINE_DEMO.md), a guest mode, and a login for the owner. There are no other user accounts and no redundancy. Without that setup, published ports bind to the loopback interface.
 - **Partial backups.** They do not include feedback snapshots, the canary journal, or host traffic history.
 - **Base image findings.** The [system audit](reports/SYSTEM_AUDIT.md) lists 16 High vulnerabilities without a Debian fix.
 
@@ -174,7 +174,7 @@ MachineGuard is a decision-support demo. It does not replace qualified maintenan
 | Model evidence | [Model card](reports/XGBOOST_MODEL_CARD.md) · [Model comparison](reports/XGBOOST_COMPARISON.md) · [Feature experiment](reports/FEATURE_ENGINEERING.md) · [Explanations](reports/XGBOOST_EXPLAINABILITY.md) · [Anomaly detection](reports/ISOLATION_FOREST_VALIDATION.md) · [Drift](reports/DRIFT_MONITORING.md) |
 | Data and training | [Dataset](data/README.md) · [Preprocessing](docs/PREPROCESSING.md) · [Tracking](docs/EXPERIMENT_TRACKING.md) · [Retraining](docs/AUTOMATED_RETRAINING.md) · [Feedback](docs/PREDICTION_FEEDBACK.md) · [Feedback training](docs/FEEDBACK_TRAINING.md) |
 | Model release | [Registry](docs/MODEL_REGISTRY.md) · [Registry deployment](docs/REGISTRY_DEPLOYMENT.md) · [Shadow evaluation](docs/SHADOW_EVALUATION.md) · [Approval](docs/CONTROLLED_PROMOTION.md) · [Staging](docs/STAGING_DEPLOYMENT.md) · [Canary](docs/CANARY_DEPLOYMENT.md) · [Outcome review](docs/CANARY_OUTCOME_EVALUATION.md) · [Rollout](docs/PROGRESSIVE_CANARY_ROLLOUT.md) · [Final promotion](docs/FINAL_MODEL_PROMOTION.md) |
-| Operations | [Operations](docs/OPERATIONS.md) · [Docker Compose](docs/DOCKER_COMPOSE.md) · [Monitoring](docs/MONITORING.md) · [Recovery](docs/RECOVERY.md) |
+| Operations | [Operations](docs/OPERATIONS.md) · [Online demo](docs/ONLINE_DEMO.md) · [Docker Compose](docs/DOCKER_COMPOSE.md) · [Monitoring](docs/MONITORING.md) · [Recovery](docs/RECOVERY.md) |
 | Security | [API keys and limits](docs/API_SECURITY.md) · [System audit](reports/SYSTEM_AUDIT.md) · [Image audit](docs/SECURITY_AUDIT.md) · [Published images](docs/GHCR.md) · [Provenance](docs/ARTIFACT_PROVENANCE.md) |
 | Project | [Changelog](CHANGELOG.md) · [Roadmap](docs/MLOPS_ROADMAP.md) · [Charter](docs/PROJECT_CHARTER.md) · [Portfolio summary](docs/PORTFOLIO.md) |
 

@@ -5,7 +5,7 @@ All four MachineGuard APIs (benchmark, staging, canary, and production) run the 
 | Check | Default | Response |
 | --- | --- | --- |
 | API key in the `X-API-Key` header | Off | `401` for a missing or unknown key |
-| Role of the key | Off | `403` when a `viewer` key sends anything other than a read |
+| Role of the key | Off | `403` when a `viewer` key sends anything other than a read, or a `guest` key asks to store data |
 | Requests per client | 600 per minute | `429` with a `Retry-After` header |
 | Request body size | 16 KB, and 256 KB for `/analyze/batch` | `413`, even when the client does not declare the size |
 
@@ -18,6 +18,7 @@ A client is one key, or one address when it sends no valid key. IPv6 clients sha
 | Role | Can do |
 | --- | --- |
 | `viewer` | Read the history, quality, drift, deployment, and registry |
+| `guest` | Everything a viewer can do, and analyze with `POST /analyze?save=false` and `POST /analyze/batch` for up to 100 rows. Nothing is stored. Only the benchmark API accepts these requests. |
 | `operator` | Everything a viewer can do, request predictions, and record outcomes |
 
 No key can promote or roll back a model. Those steps stay in the reviewed command-line workflow.
@@ -92,7 +93,7 @@ The gateway returns `429` or `503` when a backend is busy or rejects the gateway
 ## Limits of this design
 
 - Keys and readings travel in plain text. Put a reverse proxy with HTTPS in front of any API that leaves the host, and do not route `/metrics` through it.
-- The dashboard has no login. Anyone who can open it acts with the dashboard key.
+- A private dashboard has no login. Anyone who can open it acts with the dashboard key. The [public setup](ONLINE_DEMO.md) adds HTTPS, a guest mode, and an owner login.
 - Each API process counts requests in memory. Several processes would need a shared store, and a restart resets the counts.
 - Behind a reverse proxy, all clients without a valid key share the address of the proxy.
 - Grafana, Prometheus, and Alertmanager have no keys. Keep their ports on the loopback interface.

@@ -13,6 +13,10 @@
 - Add `POST /analyze/batch` and a **Batch Analysis** page that rank up to 500 CSV rows by failure score. Rows with a problem are reported with their reason, and results are saved only on request.
 - Add a sensor simulator as an optional Compose profile and a **Live Machines** page with the score and trend of each virtual machine.
 - Store the source and optional machine name of each prediction, and filter the history by both. Existing databases gain the columns at startup and keep their rows.
+- Add an optional HTTPS entry point for a public demo. Visitors use the dashboard as guests, and only the signed-in owner can store data.
+- Add a `guest` key role that can analyze readings but never store them, and a `save` parameter for `POST /analyze`.
+- Share the charts of the live view between its viewers and turn off the forced memory cleanup of Streamlit. With 20 viewers, the median refresh fell from 888 ms to 130 ms.
+- Limit container logs to 30 MB per service.
 - Keep a canary rollout active when a backend is busy or rejects the gateway key.
 
 ## 1.0.0

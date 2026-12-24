@@ -6,7 +6,7 @@ This page lists the commands for running, checking, and recovering a MachineGuar
 
 - Use Docker Engine with Compose v2, Git, and Python 3.12.
 - Check out the exact commit of the image you deploy. The launcher rejects a different revision.
-- Keep the published ports on the loopback interface. Turn on API keys and add HTTPS before you expose an API. [API security](API_SECURITY.md)
+- Keep the published ports on the loopback interface. To publish the dashboard, follow the [online demo guide](ONLINE_DEMO.md). Turn on API keys and add HTTPS before you expose an API. [API security](API_SECURITY.md)
 
 ## Deploy and check
 
@@ -68,7 +68,7 @@ Copy the feedback snapshots and journals separately if you need them. Restore on
 | The launcher reports a revision mismatch | The checkout is at another commit | Check out the commit in the image revision label |
 | The API stops during startup | The selected run is missing or failed verification | Read `docker compose logs api`, then rerun `docker compose run --rm prepare-model` |
 | `/analyze` returns `anomaly_error` | The detector is missing or failed verification | Rerun model preparation and recreate the API. Failure predictions stay available. |
-| The API returns HTTP 401 or 403 | The key is missing, revoked, or has the `viewer` role | Run `docker compose run --rm access-keys list` and [replace the key](API_SECURITY.md#replace-or-revoke-a-key) |
+| The API returns HTTP 401 or 403 | The key is missing, revoked, or has the `viewer` or `guest` role | Run `docker compose run --rm access-keys list` and [replace the key](API_SECURITY.md#replace-or-revoke-a-key) |
 | The API returns HTTP 429 | A client used its requests for this minute | Wait for the `Retry-After` time, or create a key with a higher limit |
 | The history returns HTTP 503 | The prediction database is locked or unavailable | Check disk space and the API logs, then retry |
 | The availability alert fires | Prometheus cannot reach the API | Check the API container health and logs |

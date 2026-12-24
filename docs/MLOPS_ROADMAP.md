@@ -52,7 +52,7 @@ These ideas are outside version 1.0 and need their own data, scope, and evaluati
 | Field evaluation | Labeled readings from real equipment and calibrated failure scores |
 | Live sensor integration | A streaming source such as MQTT or OPC UA and input quality checks. A [simulator](DOCKER_COMPOSE.md#simulate-machines) covers the demo. |
 | Deep learning models | A sequence dataset where they can be compared fairly with the current benchmark |
-| Network deployment | HTTPS, a login for the dashboard, and a shared rate limit for several API processes. [API keys and limits](API_SECURITY.md) are in place. |
+| Deployment on several servers | Shared request limits and storage, user accounts, and redundancy. [HTTPS, guest mode, and an owner login](ONLINE_DEMO.md) for one server are in place. |
 | Extended backup | Consistent snapshots of feedback datasets, the canary journal, and host traffic history |
 
 ## Review and promotion
