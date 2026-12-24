@@ -3,8 +3,8 @@
 import altair as alt
 import pandas as pd
 
-from src.api.schemas import Explanation
-from src.dashboard.client import FIELD_LABELS, UNITS
+from src.api.schemas import Explanation, FeatureContribution
+from src.dashboard.client import CALCULATED_LABELS, FIELD_LABELS, UNITS
 
 
 METHODS = {
@@ -15,11 +15,28 @@ RAISES, LOWERS, NEUTRAL = "Raises the score", "Lowers the score", "No effect"
 COLORS = {RAISES: "#D64545", LOWERS: "#0B8FA3"}
 
 
+def describe(item: FeatureContribution) -> tuple[str, str]:
+    """Return the label and the value with its unit. Large calculated values have no useful decimals."""
+    label = {**FIELD_LABELS, **CALCULATED_LABELS}.get(item.feature, item.feature)
+    value = item.value
+    if item.feature in CALCULATED_LABELS:
+        value = f"{value:,.0f}" if abs(value) >= 100 else f"{value:.1f}"
+    return label, f"{value} {UNITS.get(item.feature, '')}".strip()
+
+
+def calculated_note(explanation: Explanation) -> str | None:
+    """Explain values in the chart that the user did not enter."""
+    labels = [CALCULATED_LABELS[item.feature] for item in explanation.contributions if item.feature in CALCULATED_LABELS]
+    if not labels:
+        return None
+    return f"Calculated from the six readings: {', '.join(sorted(labels)).lower()}."
+
+
 def contribution_table(explanation: Explanation) -> pd.DataFrame:
     """Keep the API order, which runs from the largest to the smallest absolute effect."""
     return pd.DataFrame([{
-        "Input": FIELD_LABELS.get(item.feature, item.feature),
-        "Reading": f"{item.value} {UNITS.get(item.feature, '')}".strip(),
+        "Input": describe(item)[0],
+        "Reading": describe(item)[1],
         "Contribution (log-odds)": item.contribution,
         "Effect": RAISES if item.contribution > 0 else LOWERS if item.contribution < 0 else NEUTRAL,
     } for item in explanation.contributions])
@@ -40,7 +57,8 @@ def contribution_chart(table: pd.DataFrame) -> alt.LayerChart:
     )
     bars = base.mark_bar(size=15, cornerRadiusEnd=4).encode(color=alt.Color(
         "Effect:N", title=None, scale=alt.Scale(domain=list(COLORS), range=list(COLORS.values())),
-        legend=alt.Legend(orient="top"),
+        # The first word is enough beside the axis title, and the full phrase does not fit on a phone.
+        legend=alt.Legend(orient="top", labelExpr="split(datum.label, ' ')[0]"),
     ))
     zero = alt.Chart(pd.DataFrame({"zero": [0.0]})).mark_rule(color="#5B6F76").encode(x="zero:Q")
     labels = [
@@ -58,8 +76,8 @@ def leading_contributions(explanation: Explanation, count: int = 3) -> str:
     if not leading:
         return "No reading moved the score away from the base value."
     effects = "; ".join(
-        f"**{FIELD_LABELS.get(item.feature, item.feature)}** ({item.value} {UNITS.get(item.feature, '')}".rstrip()
-        + f") {'raises' if item.contribution > 0 else 'lowers'} it by {abs(item.contribution):.2f}" for item in leading
+        f"**{describe(item)[0]}** ({describe(item)[1]}) {'raises' if item.contribution > 0 else 'lowers'} it "
+        f"by {abs(item.contribution):.2f}" for item in leading
     )
     share = sum(abs(item.contribution) for item in leading) / total
     return f"Largest effects on the score: {effects}. Together they make up {share:.0%} of all contributions (log-odds)."

@@ -1,12 +1,17 @@
 import numpy as np
 import pandas as pd
+import pytest
 from scipy.special import expit
 
-from src.models.boosting import build_xgboost
+from src.models.boosting import build_raw_xgboost, build_xgboost
 from src.models.explainability import explain_margins, select_example_positions
 
 
-def test_tree_shap_follows_fitted_feature_order_and_reconstructs_predictions():
+PHYSICAL = ["Mechanical power [W]", "Temperature difference [K]", "Torque-wear load [min Nm]"]
+
+
+@pytest.mark.parametrize("build,calculated", [(build_xgboost, PHYSICAL), (build_raw_xgboost, [])])
+def test_tree_shap_follows_fitted_feature_order_and_reconstructs_predictions(build, calculated):
     rows = np.arange(72)
     features = pd.DataFrame({
         "Type": np.resize(["L", "M", "H"], len(rows)),
@@ -17,14 +22,14 @@ def test_tree_shap_follows_fitted_feature_order_and_reconstructs_predictions():
         "Tool wear [min]": rows,
     })
     labels = pd.Series((rows % 7 < 2).astype(int))
-    pipeline = build_xgboost().fit(features.iloc[:54], labels.iloc[:54])
+    pipeline = build().fit(features.iloc[:54], labels.iloc[:54])
     validation = features.iloc[54:]
 
     result = explain_margins(pipeline, validation)
 
     assert result.contributions.columns.tolist() == [
         "Type_H", "Type_L", "Type_M", "Air temperature [K]", "Process temperature [K]",
-        "Rotational speed [rpm]", "Torque [Nm]", "Tool wear [min]",
+        "Rotational speed [rpm]", "Torque [Nm]", "Tool wear [min]", *calculated,
     ]
     pd.testing.assert_index_equal(result.contributions.index, validation.index)
     reconstructed = result.base_values + result.contributions.to_numpy().sum(axis=1, dtype=np.float64)

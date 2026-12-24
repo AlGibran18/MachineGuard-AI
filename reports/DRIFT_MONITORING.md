@@ -1,6 +1,6 @@
 # AI4I batch drift monitoring
 
-Phase 9B measures changes in the six input distributions and the XGBoost failure-score distribution. A simulated **+10 Nm** torque offset increased validation alerts from **52 of 1,500** observations (3.47%) to **182 of 1,500** (12.13%) at the same model threshold.
+Phase 9B measures changes in the six input distributions and the XGBoost failure-score distribution. A simulated **+10 Nm** torque offset increased validation alerts from **62 of 1,500** observations (4.13%) to **264 of 1,500** (17.60%) at the same model threshold.
 
 ## Reference and simulation
 
@@ -18,15 +18,15 @@ Numeric features and failure scores use the first Wasserstein distance, which me
 | Rotational speed | rpm | 6.7639 | 6.7639 | 0.0000 |
 | Torque | Nm | 0.5168 | 9.5008 | 10.0000 |
 | Tool wear | min | 1.7585 | 1.7585 | 0.0000 |
-| XGBoost failure score | Probability | 0.0019 | 0.0691 | 0.0709 |
+| XGBoost failure score | Probability | 0.0022 | 0.0984 | 0.0978 |
 
-The paired comparison isolates the simulated input offset. Torque moved by 10 Nm and the other five feature distances were zero. At the frozen threshold of `0.2691360414028168`, the score and alert summaries were as follows.
+The paired comparison isolates the simulated input offset. Torque moved by 10 Nm and the other five feature distances were zero. At the frozen threshold of `0.16947101056575775`, the score and alert summaries were as follows.
 
 | Window | Rows | Mean failure score | Alerts |
 | --- | ---: | ---: | ---: |
-| Training reference | 7,000 | 3.37% | 244 (3.49%) |
-| Original validation | 1,500 | 3.19% | 52 (3.47%) |
-| Shifted validation | 1,500 | 10.28% | 182 (12.13%) |
+| Training reference | 7,000 | 3.37% | 259 (3.70%) |
+| Original validation | 1,500 | 3.43% | 62 (4.13%) |
+| Shifted validation | 1,500 | 13.21% | 264 (17.60%) |
 
 ![Empirical cumulative distributions for torque and failure scores across the three windows](drift_distributions.png)
 
@@ -43,4 +43,4 @@ python -m src.monitor_drift --run-id RUN_ID
 
 The drift command prints aggregate JSON and writes `summary.json` and `drift_distributions.png` under `mlruns/drift/RUN_ID/`. Use `--store PATH` and `--data PATH` for a different store or CSV location, and `--output PATH` to choose a different output directory.
 
-The JSON records the MLflow run ID, model manifest digest, source commit, CSV SHA-256, split seed, window sizes, and full-precision results. This report used run `879ae76d10124e929fdc678e9bf13131` with split seed `42` and dataset SHA-256 `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`.
+The JSON records the MLflow run ID, model manifest digest, source commit, CSV SHA-256, split seed, window sizes, and full-precision results. This report used run `703bd158093347a480be9fba2ad31d52` with split seed `42` and dataset SHA-256 `dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e`.

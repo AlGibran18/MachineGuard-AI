@@ -4,6 +4,9 @@
 
 - Rewrite the README around the problem, results, design decisions, and limitations.
 - Move the experiment commands and repository structure to the development guide.
+- Add mechanical power, temperature difference, and torque-wear load to the failure classifier. Test Average Precision rises from 0.7510 to 0.8226, detected failures from 37 to 44 of 51, and false alarms fall from 14 to 11. This is the second use of the test split.
+- Change the alert threshold from 0.2691 to 0.1695. The API input is unchanged.
+- Return the three calculated values in explanations and mark them as calculated in the dashboard. A registry can still load, explain, and roll back to a version 1.0 model.
 
 ## 1.0.0
 

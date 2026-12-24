@@ -6,7 +6,7 @@ from pathlib import Path
 
 from src.data.validation import DEFAULT_DATA_PATH, load_dataset
 from src.features.preprocessing import DEFAULT_RANDOM_STATE, split_dataset
-from src.models.boosting import build_xgboost
+from src.models.boosting import build_raw_xgboost
 from src.models.evaluation import CV_FOLDS, FALSE_POSITIVE_BUDGET, compare_models
 from src.models.forest import build_random_forest
 
@@ -16,7 +16,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH, help="Path to the AI4I CSV")
     args = parser.parse_args()
 
-    models = {"random_forest": build_random_forest(), "xgboost": build_xgboost()}
+    models = {"random_forest": build_random_forest(), "xgboost": build_raw_xgboost()}
     try:
         data, dataset_sha256 = load_dataset(args.data)
         splits = split_dataset(data)

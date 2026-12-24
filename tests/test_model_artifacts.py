@@ -4,10 +4,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.models.boosting import build_xgboost
+from src.models.boosting import build_raw_xgboost, build_xgboost
 
 
-def test_round_trip_and_checksum(tmp_path):
+# The registry must still load version 1.0 models, which use the six raw inputs, after a rollback.
+@pytest.mark.parametrize("build", [build_xgboost, build_raw_xgboost])
+def test_round_trip_and_checksum(tmp_path, build):
     pytest.importorskip("mlflow")
     from src.models.artifacts import (
         MANIFEST_NAME,
@@ -28,7 +30,7 @@ def test_round_trip_and_checksum(tmp_path):
     })
     labels = pd.Series((rows % 4 == 0).astype(int))
     validation = features.iloc[32:]
-    model = build_xgboost().fit(features.iloc[:32], labels.iloc[:32])
+    model = build().fit(features.iloc[:32], labels.iloc[:32])
     probabilities = model.predict_proba(validation)
     snapshot = ModelSnapshot(model, validation, probabilities, tmp_path / "synthetic.csv")
     bundle = tmp_path / "model"

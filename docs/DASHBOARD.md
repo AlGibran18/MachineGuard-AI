@@ -85,7 +85,7 @@ In a second terminal with the same Python environment, start the dashboard.
 python -m streamlit run src/dashboard/app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-Open [the dashboard](http://127.0.0.1:8501), select **Predictive Analysis**, and click **Run analysis**. The form starts with a validation observation whose score equals the benchmark alert threshold. For the reference artifacts, the sample returns a score and threshold of **26.91%** with **Failure alert**, and an anomaly score of **0.5449** against a threshold of **0.6251** with **Within the reference range**. The actual run ID comes from your API response.
+Open [the dashboard](http://127.0.0.1:8501), select **Predictive Analysis**, and click **Run analysis**. The form starts with an AI4I validation observation. For the reference artifacts, the sample returns a score of **59.52%** against a threshold of **16.95%** with **Failure alert**, and an anomaly score of **0.5449** against a threshold of **0.6251** with **Within the reference range**. The actual run ID comes from your API response.
 
 The dashboard contacts `http://127.0.0.1:8000` by default. Set `MACHINEGUARD_API_URL` in the Streamlit terminal if FastAPI listens elsewhere. Use a URL that the Streamlit process can reach.
 

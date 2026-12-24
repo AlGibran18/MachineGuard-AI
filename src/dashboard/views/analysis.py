@@ -5,7 +5,9 @@ import streamlit as st
 from src.api.schemas import AnalysisResponse, Explanation
 from src.dashboard import client as api
 from src.dashboard.components import card, feedback_notice, kpi, open_selected, page_header, recent_activity
-from src.dashboard.explanation import METHODS, contribution_chart, contribution_table, leading_contributions
+from src.dashboard.explanation import (
+    METHODS, calculated_note, contribution_chart, contribution_table, leading_contributions,
+)
 
 
 def show_results(result: AnalysisResponse) -> None:
@@ -42,6 +44,8 @@ def show_explanation(explanation: Explanation | None, error: str | None) -> None
     st.markdown(f":small[{leading_contributions(explanation)}]")
     table = contribution_table(explanation)
     st.altair_chart(contribution_chart(table), width="stretch")
+    if note := calculated_note(explanation):
+        st.caption(note)
     st.caption("Contributions describe the model output. They do not identify the physical cause of a failure.")
     with st.expander("Contribution values"):
         st.dataframe(table, hide_index=True, column_config={

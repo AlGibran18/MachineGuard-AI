@@ -11,7 +11,7 @@ from src.models.boosting import build_xgboost
 from src.models.evaluation import evaluate_predictions
 
 
-FINAL_THRESHOLD = 0.2691360414028168
+FINAL_THRESHOLD = 0.16947101056575775
 
 
 def score_final(splits: DataSplits) -> dict[str, float | int]:

@@ -26,6 +26,7 @@ The restore command checks the benchmark SHA-256 and writes `data/raw/ai4i2020.c
 | Compare class weights | `python -m src.compare_class_weights` | [Unweighted and balanced results](../reports/LOGISTIC_REGRESSION_CLASS_WEIGHTS.md) |
 | Compare tree models | `python -m src.compare_tree_models` | [Decision Tree and Random Forest results](../reports/TREE_MODEL_COMPARISON.md) |
 | Compare boosting | `python -m src.compare_boosting` | [XGBoost and Random Forest results](../reports/XGBOOST_COMPARISON.md) |
+| Compare physical features | `python -m src.compare_features` | [Feature experiment on training folds and validation](../reports/FEATURE_ENGINEERING.md) |
 | Reproduce final scoring | `python -m src.evaluate_final` | [Fixed-threshold test results and model card](../reports/XGBOOST_MODEL_CARD.md) |
 | Record the fixed benchmark in MLflow | `python -m src.track_experiment` | [SQLite run, metrics, and verified model artifact](EXPERIMENT_TRACKING.md) |
 | Verify a saved MLflow run | `python -m src.verify_model_artifact --run-id RUN_ID` | [Validation score and alert parity](EXPERIMENT_TRACKING.md#verify-a-saved-model) |
@@ -123,6 +124,7 @@ MachineGuard-AI/
 │   └── 02_exploratory_analysis.ipynb
 ├── reports/
 │   ├── DRIFT_MONITORING.md
+│   ├── FEATURE_ENGINEERING.md     # Physical features for the next model
 │   ├── ISOLATION_FOREST_VALIDATION.md
 │   ├── LOGISTIC_REGRESSION_BASELINE.md
 │   ├── LOGISTIC_REGRESSION_THRESHOLDS.md
@@ -163,6 +165,7 @@ MachineGuard-AI/
 │   │   ├── restore_ai4i.py        # Verified UCI archive restoration
 │   │   └── validation.py          # AI4I schema and integrity checks
 │   ├── features/
+│   │   ├── physics.py             # Physical quantities and the documented AI4I rules
 │   │   ├── schema.py              # Shared feature and target names
 │   │   └── preprocessing.py      # Splits and fitted transformations
 │   ├── models/
@@ -188,6 +191,7 @@ MachineGuard-AI/
 │   ├── audit_serving.py           # CLI for serving parity and API performance
 │   ├── approve_feedback.py       # CLI for approval, staging verification, and rollback
 │   ├── compare_boosting.py        # CLI for the boosting comparison
+│   ├── compare_features.py        # CLI for the physical feature experiment
 │   ├── compare_class_weights.py   # CLI for the class-weight comparison
 │   ├── compare_tree_models.py     # CLI for the tree comparison
 │   ├── evaluate_anomalies.py      # CLI for validation alert overlap

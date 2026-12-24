@@ -14,9 +14,10 @@ def test_final_scoring_fits_training_and_predicts_only_test(monkeypatch):
         validation=DataPartition(pd.DataFrame({"reading": [20, 21]}), pd.Series([0, 1])),
         test=DataPartition(pd.DataFrame({"reading": [30, 31]}), pd.Series([0, 1])),
     )
+    scores = evaluate_final.FINAL_THRESHOLD + np.array([-0.02, 0.02])
     model = Mock()
     model.fit.return_value = model
-    model.predict_proba.return_value = np.array([[0.75, 0.25], [0.70, 0.30]])
+    model.predict_proba.return_value = np.column_stack([1 - scores, scores])
     monkeypatch.setattr(evaluate_final, "build_xgboost", lambda: model)
 
     metrics = evaluate_final.score_final(splits)

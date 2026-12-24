@@ -8,6 +8,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from xgboost import DMatrix, XGBClassifier
 
+from src.features.physics import PHYSICAL_FEATURES
 from src.features.schema import CATEGORICAL_FEATURE, FEATURE_COLUMNS
 from src.models.margins import MARGIN_ATOL, MARGIN_RTOL, matches_score, reconstructs_margin
 
@@ -87,12 +88,13 @@ def explain_observation(pipeline: Pipeline, inputs: pd.DataFrame, probability: f
     # One-hot columns are named Type_<level>. Their sum is the contribution of the machine type.
     prefix = f"{CATEGORICAL_FEATURE}_"
     source = [CATEGORICAL_FEATURE if name.startswith(prefix) else name for name in encoded.index]
-    if set(source) != set(FEATURE_COLUMNS):
-        raise ValueError("The fitted feature layout does not map to the six model inputs.")
+    names = next((names for names in (FEATURE_COLUMNS, (*FEATURE_COLUMNS, *PHYSICAL_FEATURES)) if set(source) == set(names)), None)
+    if names is None:
+        raise ValueError("The fitted feature layout does not map to the six inputs and the physical features.")
     grouped = encoded.groupby(source).sum()
     return LocalExplanation(
         method, family, base, margin,
-        {name: float(grouped[name]) for name in FEATURE_COLUMNS},
+        {name: float(grouped[name]) for name in names},
         {name: float(value) for name, value in encoded.items()},
     )
 

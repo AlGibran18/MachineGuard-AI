@@ -1,6 +1,6 @@
 # Final system audit
 
-This audit covers the application image, the runtime configuration, API input handling, serving parity with the saved artifacts, and API performance. It was run on 23 December 2026 with the locked dependencies.
+This audit covers the application image, the runtime configuration, API input handling, serving parity with the saved artifacts, and API performance. The security review ran on 23 December 2026. Serving parity and performance were measured again on 24 December 2026 for the current classifier. Both used the locked dependencies.
 
 ## High vulnerability review
 
@@ -59,7 +59,7 @@ The API has no authentication, rate limit, or request size limit. It is designed
 | Check | Result |
 | --- | --- |
 | Validation observations | 1,500 |
-| Failure alerts | 52, identical decisions |
+| Failure alerts | 62, identical decisions |
 | Anomaly flags | 22, identical decisions |
 | Largest failure score difference | 0.0 |
 | Largest anomaly score difference | 0.0 |
@@ -74,12 +74,12 @@ The measurements below come from one run on an otherwise idle cloud container wi
 
 | Metric | `/predict` | `/analyze` |
 | --- | ---: | ---: |
-| Sequential latency, p50 | 8.1 ms | 29.5 ms |
-| Sequential latency, p95 | 10.4 ms | 42.0 ms |
-| Sequential latency, p99 | 12.3 ms | 48.3 ms |
-| Throughput with 8 parallel clients | 68.9 requests/s | 17.8 requests/s |
+| Sequential latency, p50 | 9.6 ms | 28.8 ms |
+| Sequential latency, p95 | 14.0 ms | 40.1 ms |
+| Sequential latency, p99 | 16.3 ms | 45.8 ms |
+| Throughput with 8 parallel clients | 73.3 requests/s | 16.5 requests/s |
 
-Latency covers 500 sequential requests per route after 50 warm-up requests. Throughput covers all 1,500 validation rows. The API started in 4.4 seconds. Its resident memory was 343 MiB after startup and 358 MiB after the load.
+Latency covers 500 sequential requests per route after 50 warm-up requests. Throughput covers all 1,500 validation rows. The API started in 4.4 seconds. Its resident memory was 356 MiB after startup and 363 MiB after the load.
 
 `/predict` was slower with 8 parallel clients than its sequential latency would suggest. Scoring one observation is mostly Python work, so parallel threads in a single process compete for the interpreter. In a separate profile, the Isolation Forest took the largest share of `/analyze`. Additional API processes would be the first option for higher throughput, and the shared SQLite prediction history would need a review first.
 

@@ -31,7 +31,7 @@ The budget threshold maximizes recorded failures detected with at most 20 false 
 
 ## Candidate for final scoring
 
-The selected candidate was the fixed XGBoost pipeline with the validation-selected threshold **`0.2691360414028168`**. It had higher mean training CV AP and detected three additional recorded failures with five fewer false alarms under the common validation budget. The [model card](XGBOOST_MODEL_CARD.md) records the final test evaluation for this configuration and threshold. The 20-alarm budget defines the validation comparison on this synthetic benchmark.
+The selected candidate was the fixed XGBoost pipeline with the validation-selected threshold **`0.2691360414028168`**. It had higher mean training CV AP and detected three additional recorded failures with five fewer false alarms under the common validation budget. This pipeline became the version 1.0 model. The current model keeps its configuration and adds [calculated features](FEATURE_ENGINEERING.md). The [model card](XGBOOST_MODEL_CARD.md#final-test-results) records the final test evaluation of both. The 20-alarm budget defines the validation comparison on this synthetic benchmark.
 
 ## Reproduce
 
