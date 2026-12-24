@@ -63,6 +63,7 @@ MachineGuard-AI/
 │   ├── OPERATIONS.md              # Deployment, rollback, backup, and troubleshooting
 │   ├── PORTFOLIO.md               # Project summary for a CV, LinkedIn, and interviews
 │   ├── ARCHITECTURE.md            # Pipeline, runtime, and release diagrams
+│   ├── API_SECURITY.md            # API keys, roles, limits, and rotation
 │   ├── ARTIFACT_PROVENANCE.md     # Signed provenance and SBOM verification
 │   ├── AUTOMATED_RETRAINING.md    # Repeatable candidate training and feedback review
 │   ├── DATA_DICTIONARY.md         # Feature roles, target, and units
@@ -94,6 +95,8 @@ MachineGuard-AI/
 │   ├── check_alert_delivery.py   # Verify the webhook receives firing and recovery events
 │   ├── check_operational_alert.py # Verify Prometheus alert state transitions
 │   ├── analysis_smoke.py          # Verify anomaly, explanation, and analysis responses
+│   ├── access_smoke.py            # Verify blocked requests against the running API
+│   ├── access_smoke.sh            # Verify startup, limits, and rotation with API keys
 │   ├── feedback_smoke.py          # Verify feedback and quality after service transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run
@@ -150,6 +153,7 @@ MachineGuard-AI/
 │   │   ├── deployment.py          # Served model, gate evidence, and promotion state
 │   │   ├── canary.py              # Approval-aware routing and fallback gateway
 │   │   ├── metrics.py             # Request, latency, and alert metrics
+│   │   ├── security.py            # Key, role, rate, and body size checks
 │   │   └── schemas.py             # Typed request and response schemas
 │   ├── dashboard/
 │   │   ├── app.py                 # Navigation, API status, and page startup
@@ -189,6 +193,7 @@ MachineGuard-AI/
 │   ├── model_comparison.py        # Compatibility import for shared evaluation
 │   ├── analyze_thresholds.py      # CLI for threshold analysis
 │   ├── audit_serving.py           # CLI for serving parity and API performance
+│   ├── access_keys.py             # CLI to create, list, and revoke API keys
 │   ├── approve_feedback.py       # CLI for approval, staging verification, and rollback
 │   ├── compare_boosting.py        # CLI for the boosting comparison
 │   ├── compare_features.py        # CLI for the physical feature experiment

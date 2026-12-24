@@ -50,9 +50,9 @@ These ideas are outside version 1.0 and need their own data, scope, and evaluati
 | --- | --- |
 | Remaining Useful Life estimation | A run-to-failure time-series dataset, such as NASA C-MAPSS, and a separate evaluation design |
 | Field evaluation | Labeled readings from real equipment and calibrated failure scores |
-| Live sensor integration | A streaming source, input quality checks, and authentication |
+| Live sensor integration | A streaming source and input quality checks |
 | Deep learning models | A sequence dataset where they can be compared fairly with the current benchmark |
-| Network deployment | Authentication, rate limits, and request size limits |
+| Network deployment | HTTPS, a login for the dashboard, and a shared rate limit for several API processes. [API keys and limits](API_SECURITY.md) are in place. |
 | Extended backup | Consistent snapshots of feedback datasets, the canary journal, and host traffic history |
 
 ## Review and promotion

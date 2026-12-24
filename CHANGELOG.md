@@ -7,6 +7,10 @@
 - Add mechanical power, temperature difference, and torque-wear load to the failure classifier. Test Average Precision rises from 0.7510 to 0.8226, detected failures from 37 to 44 of 51, and false alarms fall from 14 to 11. This is the second use of the test split.
 - Change the alert threshold from 0.2691 to 0.1695. The API input is unchanged.
 - Return the three calculated values in explanations and mark them as calculated in the dashboard. A registry can still load, explain, and roll back to a version 1.0 model.
+- Add optional API keys with `viewer` and `operator` roles to all four APIs. The APIs store only digests, and keys can be replaced without a restart.
+- Limit every client to 600 requests per minute and every request body to 16 KB. Both limits are active by default.
+- Count blocked requests in Prometheus and show them in Grafana.
+- Keep a canary rollout active when a backend is busy or rejects the gateway key.
 
 ## 1.0.0
 

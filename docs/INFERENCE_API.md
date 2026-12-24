@@ -21,6 +21,10 @@ Open [the interactive OpenAPI docs](http://127.0.0.1:8000/docs), or request `GET
 
 Registry-driven deployments additionally return `model_version` as a string in both `/health` and `/predict`. The service verifies the pinned registry binding and gate evidence when loading the selected model. Use the [registry deployment guide](REGISTRY_DEPLOYMENT.md) to deploy a champion through Compose.
 
+## Keys and limits
+
+Every client can send 600 requests per minute with bodies of up to 16 KB. The API answers `429` or `413` above these limits. If API keys are turned on, send one in the `X-API-Key` header. Predictions and feedback need an `operator` key. [API security](API_SECURITY.md)
+
 ## Predict from one observation
 
 Send a JSON object to `POST /predict` with `Content-Type: application/json`. All six fields are required. The API accepts finite JSON numbers for continuous readings and JSON integers for speed and tool wear. Its numeric upper bounds follow the float32 range for continuous model inputs and the signed int64 range for integers.
@@ -66,7 +70,7 @@ Successful predictions receive a persisted prediction ID. Use `GET /predictions`
 
 `GET /deployment` describes the loaded model, its benchmark metrics, the anomaly detector, and the release. It also reads the registered versions and the champion alias from the MLflow store on each request, because the champion can change while the API runs. If the registry cannot be read, `registry` is null and `registry_error` gives the reason. The other fields remain available.
 
-`GET /registry/versions/{version}` returns the run, benchmark metrics, and latest gate evidence of one registered version. The evidence must name the same version, run, and file, otherwise it is withheld and `evidence_error` gives the reason. `GET /promotions` returns the approved and production versions, promotion ID, reviewed traffic stages, and decisions for each feedback source. Both routes are read-only. They omit the names and notes of reviewers because the API has no authentication.
+`GET /registry/versions/{version}` returns the run, benchmark metrics, and latest gate evidence of one registered version. The evidence must name the same version, run, and file, otherwise it is withheld and `evidence_error` gives the reason. `GET /promotions` returns the approved and production versions, promotion ID, reviewed traffic stages, and decisions for each feedback source. Both routes are read-only. They omit the names and notes of reviewers because API keys are optional.
 
 ## Analyze an observation
 
