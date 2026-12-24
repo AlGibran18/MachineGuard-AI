@@ -76,6 +76,10 @@ def test_the_public_proxy_is_optional_and_reaches_only_the_dashboard():
     assert proxy["security_opt"] == ["no-new-privileges:true"]
     assert proxy["networks"] == ["edge"]
     assert {name for name, service in SERVICES.items() if "edge" in service.get("networks", [])} == {"proxy", "dashboard"}
+    # The image holds only the server, so it has no shell or operating system packages.
+    assert proxy["build"] == "docker/caddy" and "MACHINEGUARD_PROXY_IMAGE" in proxy["image"]
+    stages = re.findall(r"^FROM (\S+)", (ROOT / "docker" / "caddy" / "Dockerfile").read_text(encoding="utf-8"), re.MULTILINE)
+    assert stages[-1] == "scratch"
     caddyfile = (ROOT / "docker" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
     assert re.findall(r"reverse_proxy (\S+)", caddyfile) == ["dashboard:8501"]
     # The variable that serves the domain also turns on guest mode, so neither works without the other.

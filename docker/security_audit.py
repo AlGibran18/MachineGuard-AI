@@ -10,13 +10,16 @@ from collections import Counter
 from pathlib import Path
 
 
-def summarize(report: dict, image_id: str) -> dict:
+def summarize(report: dict, image_id: str, go_binary: bool = False) -> dict:
     if report.get("Metadata", {}).get("ImageID") != image_id:
         raise ValueError("The vulnerability report does not describe the requested local image.")
     results = report.get("Results") or []
     os_packages = sum(len(result.get("Packages") or []) for result in results if result.get("Class") == "os-pkgs")
     python_packages = sum(len(result.get("Packages") or []) for result in results if result.get("Type") == "python-pkg")
-    if not os_packages or not python_packages:
+    go_modules = sum(len(result.get("Packages") or []) for result in results if result.get("Type") == "gobinary")
+    if go_binary and not go_modules:
+        raise ValueError("The image audit must cover the modules of the Go binary.")
+    if not go_binary and (not os_packages or not python_packages):
         raise ValueError("The image audit must cover both OS and installed Python packages.")
 
     severity = Counter({name: 0 for name in ("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL")})
@@ -52,6 +55,7 @@ def summarize(report: dict, image_id: str) -> dict:
     return {
         "os_packages": os_packages,
         "python_packages": python_packages,
+        "go_modules": go_modules,
         "findings_by_severity": dict(severity),
         "unique_high_vulnerabilities": len(high_findings),
         "fixable_high": [finding["id"] for finding in high_findings if finding["fixed_versions"]],
@@ -74,7 +78,7 @@ def inspect_image(image: str) -> tuple[str, str]:
     return image_id, revision
 
 
-def audit(image: str, directory: Path) -> bool:
+def audit(image: str, directory: Path, go_binary: bool = False) -> bool:
     image_id, revision = inspect_image(image)
     directory.mkdir(parents=True, exist_ok=False)
     findings = directory / "vulnerabilities.json"
@@ -92,7 +96,7 @@ def audit(image: str, directory: Path) -> bool:
         raise ValueError("The local image changed during the audit.")
 
     report = json.loads(findings.read_text(encoding="utf-8"))
-    summary = summarize(report, image_id)
+    summary = summarize(report, image_id, go_binary)
     inventory = json.loads(sbom.read_text(encoding="utf-8"))
     if inventory.get("bomFormat") != "CycloneDX" or not inventory.get("components"):
         raise ValueError("The image SBOM is missing its component inventory.")
@@ -113,9 +117,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", help="Image already available in the local Docker Engine")
     parser.add_argument("output", type=Path, help="A new directory for the audit reports")
+    parser.add_argument("--go-binary", action="store_true", help="Audit an image that holds only a Go binary")
     args = parser.parse_args()
     try:
-        passed = audit(args.image, args.output)
+        passed = audit(args.image, args.output, args.go_binary)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))
     if not passed:

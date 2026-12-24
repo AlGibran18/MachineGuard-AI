@@ -64,6 +64,7 @@ Check out the commit of the image and create a `.env` file in the repository roo
 
 ```text
 MACHINEGUARD_IMAGE=ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_DIGEST
+MACHINEGUARD_PROXY_IMAGE=ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_PROXY_DIGEST
 MACHINEGUARD_PUBLIC_DOMAIN=DOMAIN
 MACHINEGUARD_REQUIRE_API_KEYS=1
 MACHINEGUARD_DASHBOARD_SECRETS=/home/USER/machineguard-secrets/secrets.toml
@@ -72,10 +73,13 @@ MACHINEGUARD_RESTART=unless-stopped
 
 `MACHINEGUARD_PUBLIC_DOMAIN` turns on guest mode and tells the proxy which domain to serve. `MACHINEGUARD_RESTART` brings the services back after a reboot.
 
-Pull the image and create one key for each client:
+The run summary of the release workflow lists both digests: the application image in the `publish-image` job and the proxy image in the `publish-proxy` job. Use two images from the same commit.
+
+Pull the images and create one key for each client:
 
 ```bash
 docker pull 'ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_DIGEST'
+docker pull 'ghcr.io/algibran18/machineguard-ai@sha256:REPLACE_WITH_PROXY_DIGEST'
 docker compose run --rm access-keys create dashboard --role operator --client dashboard
 docker compose run --rm access-keys create guest --role guest --client guest --requests-per-minute 6000
 docker compose run --rm access-keys create simulator --role operator --client simulator
@@ -90,12 +94,20 @@ docker compose --profile public --profile simulator up --no-build --no-deps --de
 
 Add `--monitoring` to the first command for the traffic charts on **Model Monitoring**. Caddy requests the certificate on the first start, which needs the DNS record and port 80. Then open `https://DOMAIN` in a private window and check that it shows **Guest mode**.
 
+## The proxy image
+
+The proxy is Caddy 2.11.9 with the same modules as the official image, built from [`docker/caddy`](../docker/caddy). A scan on 24 December 2026 found 13 High vulnerabilities in the official `caddy:2.11.9-alpine` image, and 12 of them had a fix. This build uses a newer Go release and newer dependencies, and it contains only the server and the public root certificates. It has no shell and no operating system packages.
+
+One High finding remains without a fix: CVE-2026-116587 in `go-jose` v3. Caddy includes this library for its internal certificate authority, which issues certificates for local names such as `demo.localhost`. A site with a public domain gets its certificate from a public authority.
+
+To update a dependency, change `docker/caddy/go.mod`, run `go mod tidy` in that directory, and rebuild with `docker compose build proxy`. CI audits the image and runs the public dashboard check with it.
+
 ## Update, back up, and stop
 
 | Task | Steps |
 | --- | --- |
-| Update | Check out the new commit, change the digest in `.env`, and repeat step 3 |
-| Roll back a release | Follow the [release rollback](GHCR.md#upgrade-and-rollback), restore the digest in `.env`, and repeat the second command of step 3 |
+| Update | Check out the new commit, change both digests in `.env`, pull both images, and repeat step 3 |
+| Roll back a release | Follow the [release rollback](GHCR.md#upgrade-and-rollback), restore both digests in `.env`, and repeat the second command of step 3 |
 | Back up | `python3 docker/recovery.py backup backups/machineguard-release.zip` |
 | Read the logs | `docker compose --profile public logs proxy dashboard` |
 | Take the site offline | `docker compose --profile public stop proxy` |

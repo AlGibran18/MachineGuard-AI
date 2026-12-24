@@ -72,3 +72,13 @@ def test_audit_requires_matching_image_and_both_package_ecosystems():
     with pytest.raises(ValueError, match="both OS and installed Python packages"):
         AUDIT["summarize"](report, IMAGE_ID)
 
+
+
+def test_audit_of_a_go_image_requires_its_modules():
+    modules = {"Class": "lang-pkgs", "Type": "gobinary", "Packages": [{"Name": "stdlib"}, {"Name": "example"}]}
+    report = {"Metadata": {"ImageID": IMAGE_ID}, "Results": [modules]}
+    assert AUDIT["summarize"](report, IMAGE_ID, go_binary=True)["go_modules"] == 2
+    with pytest.raises(ValueError, match="both OS and installed Python packages"):
+        AUDIT["summarize"](report, IMAGE_ID)
+    with pytest.raises(ValueError, match="modules of the Go binary"):
+        AUDIT["summarize"](report_with(), IMAGE_ID, go_binary=True)

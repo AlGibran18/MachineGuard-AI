@@ -6,11 +6,13 @@ MachineGuard audits the shared application image used by the preparation job, Fa
 
 The PR workflow audits the local digest-pinned candidate image before running the Compose and recovery checks. The publication workflow audits the tested local release image before pushing it to GHCR. Its fresh verification runner checks the pulled image's source revision and image ID against the tested build. Trivy is pinned to version 0.77.0 and the CI actions are referenced by commit SHA.
 
-The gate requires both OS and Python package coverage, an image-linked vulnerability report, a populated CycloneDX SBOM, and zero critical findings with an available fixed version. All severity levels, including unresolved findings, remain in the JSON report for review.
+The proxy image of the [online demo](ONLINE_DEMO.md#the-proxy-image) has its own audit in the `access-smoke` and `publish-proxy` jobs. It contains a single Go binary, so `--go-binary` requires coverage of the modules in that binary. The same rule for critical findings applies.
+
+For the application image, the gate requires both OS and Python package coverage, an image-linked vulnerability report, a populated CycloneDX SBOM, and zero critical findings with an available fixed version. All severity levels, including unresolved findings, remain in the JSON report for review.
 
 ## Audit evidence
 
-Download the `security-candidate-<commit>` or `security-release-<commit>` artifact from the GitHub Actions run. GitHub Actions uploads the available reports even when a completed audit fails the release gate.
+Download the `security-candidate-<commit>` or `security-release-<commit>` artifact from the GitHub Actions run. The proxy reports are in `security-proxy-candidate-<commit>` and `security-proxy-release-<commit>`. GitHub Actions uploads the available reports even when a completed audit fails the release gate.
 
 | File | Contents |
 | --- | --- |
@@ -46,6 +48,8 @@ Use Docker Engine, Python 3.12, and [Trivy 0.77.0](https://github.com/aquasecuri
 ```bash
 docker build -t machineguard-audit:local .
 python3 docker/security_audit.py machineguard-audit:local security-audit
+docker build -t machineguard-proxy-audit:local docker/caddy
+python3 docker/security_audit.py machineguard-proxy-audit:local proxy-audit --go-binary
 ```
 
 Choose a new output directory for each audit. Review `summary.json` and the detailed vulnerability report. The scanner's nonzero exit on an incomplete audit or a fixable critical finding makes the release job fail.
