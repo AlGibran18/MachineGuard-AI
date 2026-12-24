@@ -8,9 +8,14 @@ from time import monotonic, sleep
 import httpx
 from prometheus_client.parser import text_string_to_metric_families
 
-from smoke import SAMPLE_READING
+from smoke import BENCHMARK_THRESHOLD, SAMPLE_READING
 
 
+# This AI4I validation row defines the frozen threshold, so its score must equal it and raise an alert.
+BOUNDARY_READING = {
+    "machine_type": "L", "air_temperature_k": 302.0, "process_temperature_k": 310.8,
+    "rotational_speed_rpm": 1615, "torque_nm": 29.0, "tool_wear_min": 235,
+}
 REQUESTS = "machineguard_http_requests_total"
 DURATION = "machineguard_http_request_duration_seconds"
 ALERTS = "machineguard_prediction_alerts_total"
@@ -106,8 +111,8 @@ def main() -> None:
         if latency_expected:
             wait_for_scrape(prometheus, {latency_count: before[latency_count]})
 
-        alarm = api.post("/predict", json=SAMPLE_READING).raise_for_status().json()
-        normal = api.post("/analyze", json={**SAMPLE_READING, "machine_type": "L"}).raise_for_status().json()["prediction"]
+        alarm = api.post("/predict", json=BOUNDARY_READING).raise_for_status().json()
+        normal = api.post("/analyze", json={**BOUNDARY_READING, "tool_wear_min": 0}).raise_for_status().json()["prediction"]
         rejected = api.post("/predict", json={**SAMPLE_READING, "air_temperature_k": 0})
         after = prediction_samples(api.get("/metrics").raise_for_status().text)
 
@@ -130,7 +135,7 @@ def verify_demo(
     prometheus: httpx.Client,
 ) -> None:
     assert alarm["alert"] and not normal["alert"] and rejected_status == 422
-    assert alarm["decision_threshold"] == alarm["failure_probability"] == 0.2691360414028168
+    assert alarm["decision_threshold"] == alarm["failure_probability"] == BENCHMARK_THRESHOLD
     assert normal["model_run_id"] == alarm["model_run_id"]
 
     increments = {

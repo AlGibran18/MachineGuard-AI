@@ -25,11 +25,17 @@ FIELD_LABELS = {
     "torque_nm": "Torque",
     "tool_wear_min": "Tool wear",
 }
-
+# Quantities that the model calculates from the readings above.
+CALCULATED_LABELS = {
+    "mechanical_power_w": "Mechanical power",
+    "temperature_difference_k": "Temperature difference",
+    "torque_wear_load_min_nm": "Torque-wear load",
+}
 
 UNITS = {
     "air_temperature_k": "K", "process_temperature_k": "K", "rotational_speed_rpm": "rpm",
     "torque_nm": "Nm", "tool_wear_min": "min",
+    "mechanical_power_w": "W", "temperature_difference_k": "K", "torque_wear_load_min_nm": "min Nm",
 }
 MODEL_ROUTES = ("/analyze", "/predict", "/explain", "/detect-anomaly")
 # Optional services on the Compose network. They run only with their own Compose profile.
@@ -137,8 +143,11 @@ def analyze(client: httpx.Client, readings: dict[str, str | int | float]) -> Ana
     try:
         response.raise_for_status()
         result = AnalysisResponse.model_validate(response.json(), strict=True)
-        if result.explanation and {item.feature: item.value for item in result.explanation.contributions} != readings:
-            raise ValueError("The explanation describes different readings.")
+        if result.explanation:
+            explained = {item.feature: item.value for item in result.explanation.contributions
+                         if item.feature not in CALCULATED_LABELS}
+            if explained != readings:
+                raise ValueError("The explanation describes different readings.")
         return result
     except httpx.HTTPStatusError as error:
         raise DashboardAPIError(f"The prediction API returned HTTP {response.status_code}. Try again.") from error

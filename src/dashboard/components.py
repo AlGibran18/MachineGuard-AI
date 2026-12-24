@@ -7,7 +7,9 @@ import streamlit as st
 
 from src.api.schemas import DeploymentResponse, FeedbackRequest, PredictionDetail, PredictionRecord
 from src.dashboard import client as api
-from src.dashboard.explanation import METHODS, contribution_chart, contribution_table, leading_contributions
+from src.dashboard.explanation import (
+    METHODS, calculated_note, contribution_chart, contribution_table, leading_contributions,
+)
 
 
 FAMILIES = {"xgboost": "XGBoost", "logistic-regression": "Logistic Regression"}
@@ -184,6 +186,8 @@ def prediction_dialog(prediction_id: str) -> None:
         else:
             st.markdown(f":small[{leading_contributions(detail.explanation)}]")
             st.altair_chart(contribution_chart(contribution_table(detail.explanation)), width="stretch")
+            if note := calculated_note(detail.explanation):
+                st.caption(note)
             st.caption(f"{METHODS[detail.explanation.method]}, recomputed by the model that made this prediction.")
         st.markdown("**Outcome**")
         if detail.actual_failure is None:

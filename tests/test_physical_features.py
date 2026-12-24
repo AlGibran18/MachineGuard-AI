@@ -10,7 +10,7 @@ from src.features.physics import (
     PHYSICAL_FEATURES, POWER, STRAIN, TEMPERATURE_DIFFERENCE, add_physical_features, documented_failure_rules,
 )
 from src.features.schema import FEATURE_COLUMNS
-from src.models.boosting import build_xgboost
+from src.models.boosting import build_classifier
 
 
 def observations(*rows):
@@ -46,7 +46,7 @@ def test_documented_rules_follow_each_published_limit(row, expected):
 def test_variants_change_only_the_inputs(name):
     features = compare_features.VARIANTS[name]
     model = compare_features.build_variant(name)
-    assert model[-1].get_params() == build_xgboost()[-1].get_params()
+    assert model[-1].get_params() == build_classifier().get_params()
     inputs = observations(
         ("L", 300.0, 310.0, 1500, 40.0, 100), ("M", 301.0, 310.5, 1400, 50.0, 20), ("H", 299.0, 309.0, 1700, 30.0, 5),
     )

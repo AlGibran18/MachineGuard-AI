@@ -30,7 +30,10 @@ MODEL_FILE = "model.skops"
 REFERENCE_FILE = "validation_reference.json"
 SCORE_RTOL = 1e-6
 SCORE_ATOL = 1e-8
-TRUSTED_MODEL_TYPES = ["xgboost.core.Booster", "xgboost.sklearn.XGBClassifier"]
+TRUSTED_MODEL_TYPES = [
+    "src.features.physics.add_physical_features", "src.features.physics.physical_feature_names",
+    "xgboost.core.Booster", "xgboost.sklearn.XGBClassifier",
+]
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
@@ -23,8 +24,9 @@ from src.api import app as serving
 from src.api.deployment import registry_state
 from src.api.schemas import DETECTOR_UNAVAILABLE, EXPLANATION_UNAVAILABLE, REGISTRY_UNAVAILABLE, PredictionRequest
 from src.features.preprocessing import DataPartition, DataSplits
+from src.features.physics import PHYSICAL_FEATURES
 from src.model_registry import CHAMPION_ALIAS, MODEL_NAME
-from src.models.boosting import build_xgboost
+from src.models.boosting import build_raw_xgboost, build_xgboost
 from src.models.explainability import explain_observation
 from src.models.logistic import build_logistic_baseline
 from src.prepare_detector import existing_detector, fit_benchmark_detector
@@ -108,15 +110,18 @@ def test_benchmark_reproduction_rejects_other_data(splits):
         fit_benchmark_detector(splits)
 
 
-@pytest.mark.parametrize("build,method", [(build_xgboost, "exact_tree_shap"), (build_logistic_baseline, "linear_log_odds")])
-def test_explanations_reconstruct_each_model_family(splits, build, method):
+@pytest.mark.parametrize("build,method,calculated", [
+    (build_xgboost, "exact_tree_shap", PHYSICAL_FEATURES), (build_raw_xgboost, "exact_tree_shap", ()),
+    (build_logistic_baseline, "linear_log_odds", ()),
+])
+def test_explanations_reconstruct_each_model_family(splits, build, method, calculated):
     pipeline = build().fit(splits.train.X, splits.train.y)
     for position in range(len(splits.validation.X)):
         row = splits.validation.X.iloc[[position]]
         probability = float(pipeline.predict_proba(row)[0, 1])
         result = explain_observation(pipeline, row, probability)
-        assert result.method == method and list(result.contributions) == list(row.columns)
-        assert len(result.encoded_contributions) == 8
+        assert result.method == method and list(result.contributions) == [*row.columns, *calculated]
+        assert len(result.encoded_contributions) == 8 + len(calculated)
         for contributions in (result.contributions, result.encoded_contributions):
             assert result.base_margin + sum(contributions.values()) == pytest.approx(result.raw_margin, rel=1e-6, abs=2e-5)
         assert expit(result.raw_margin) == pytest.approx(probability, abs=1e-6)
@@ -145,7 +150,13 @@ def test_analysis_routes_agree_with_prediction_and_detector(configured_model, de
         explanation = explained["explanation"]
         assert explained["model_run_id"] == run_id
         assert explained["failure_probability"] == predicted["failure_probability"]
-        assert {item["feature"]: item["value"] for item in explanation["contributions"]} == EXAMPLE
+        values = {item["feature"]: item["value"] for item in explanation["contributions"]}
+        assert {name: values.pop(name) for name in EXAMPLE} == EXAMPLE
+        assert values == {
+            "mechanical_power_w": pytest.approx(EXAMPLE["torque_nm"] * EXAMPLE["rotational_speed_rpm"] * 2 * math.pi / 60, abs=1e-4),
+            "temperature_difference_k": pytest.approx(EXAMPLE["process_temperature_k"] - EXAMPLE["air_temperature_k"], abs=1e-4),
+            "torque_wear_load_min_nm": pytest.approx(EXAMPLE["torque_nm"] * EXAMPLE["tool_wear_min"], abs=1e-4),
+        }
         sizes = [abs(item["contribution"]) for item in explanation["contributions"]]
         assert sizes == sorted(sizes, reverse=True)
         assert client.get("/predictions").json()["total"] == 1

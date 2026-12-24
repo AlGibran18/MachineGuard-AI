@@ -18,7 +18,7 @@ from src.features.physics import (
     PHYSICAL_FEATURES, POWER, STRAIN, TEMPERATURE_DIFFERENCE, build_physical_preprocessor, documented_failure_rules,
 )
 from src.features.preprocessing import DEFAULT_RANDOM_STATE, DataPartition, split_dataset
-from src.models.boosting import build_xgboost
+from src.models.boosting import build_classifier, build_raw_xgboost
 from src.models.evaluation import (
     CV_FOLDS, FALSE_POSITIVE_BUDGET, evaluate_predictions, threshold_within_false_positive_budget,
 )
@@ -38,9 +38,8 @@ VARIANTS = {
 
 def build_variant(name: str) -> Pipeline:
     """Keep the fixed XGBoost configuration and change only the inputs."""
-    model = build_xgboost()
     features = VARIANTS[name]
-    return make_pipeline(build_physical_preprocessor(features), model[-1]) if features else model
+    return make_pipeline(build_physical_preprocessor(features), build_classifier()) if features else build_raw_xgboost()
 
 
 def failures_by_mode(modes: pd.DataFrame, labels: pd.Series, alerts: np.ndarray) -> dict[str, dict[str, int]]:

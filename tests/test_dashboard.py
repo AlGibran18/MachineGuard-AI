@@ -198,6 +198,24 @@ def test_submits_readings_and_displays_every_api_result(monkeypatch):
     assert "89%" in summary
 
 
+def test_calculated_values_are_labeled_and_do_not_replace_readings(monkeypatch):
+    body = analysis_body()
+    body["explanation"]["contributions"] += [
+        {"feature": "mechanical_power_w", "value": 6248.4321, "contribution": 0.4},
+        {"feature": "temperature_difference_k", "value": 8.3, "contribution": -0.2},
+    ]
+    app = open_dashboard(monkeypatch, serve(body))
+    submit(app)
+    table = app.dataframe[0].value.set_index("Input")
+    assert table.loc["Mechanical power", "Reading"] == "6,248 W"
+    assert table.loc["Temperature difference", "Reading"] == "8.3 K"
+    assert "Calculated from the six readings: mechanical power, temperature difference." in values(app.caption)
+
+    body["explanation"]["contributions"][0]["value"] = 45.0
+    submit(app)
+    assert "unexpected response" in app.error[0].value
+
+
 def test_changed_form_marks_the_previous_result(monkeypatch):
     app = open_dashboard(monkeypatch, serve(analysis_body()))
     submit(app)
