@@ -34,8 +34,8 @@ def test_relative_links_resolve(document):
 
 
 def test_repository_tree_lists_current_files():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    tree = re.search(r"^MachineGuard-AI/\n(.+?)^```", readme, re.MULTILINE | re.DOTALL).group(1)
+    guide = (ROOT / "docs" / "DEVELOPMENT.md").read_text(encoding="utf-8")
+    tree = re.search(r"^MachineGuard-AI/\n(.+?)^```", guide, re.MULTILINE | re.DOTALL).group(1)
     listed, parents = set(), []
     for line in tree.splitlines():
         match = re.match(r"((?:│   |    )*)(?:├── |└── )(\S+)", line)

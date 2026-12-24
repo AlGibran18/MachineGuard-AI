@@ -4,7 +4,7 @@ Phase 6A measures how often operating conditions fall beyond a reference learned
 
 ## Reproduce the experiment
 
-Use the core Python 3.12 environment from the [README](../README.md#getting-started). Run the following commands from the repository root.
+Use the core Python 3.12 environment from the [development guide](../docs/DEVELOPMENT.md#set-up-the-environment). Run the following commands from the repository root.
 
 ```bash
 python -m src.data.restore_ai4i

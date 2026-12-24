@@ -35,7 +35,7 @@ The selected candidate was the fixed XGBoost pipeline with the validation-select
 
 ## Reproduce
 
-Use the [locked Python 3.12 environment](../README.md#getting-started) and the [original AI4I CSV](../data/README.md). Run from the repository root.
+Use the [locked Python 3.12 environment](../docs/DEVELOPMENT.md#set-up-the-environment) and the [original AI4I CSV](../data/README.md). Run from the repository root.
 
 ```bash
 python -m src.compare_boosting
