@@ -21,6 +21,7 @@ def main() -> None:
         anomaly, explained, analysis = post("/detect-anomaly"), post("/explain"), post("/analyze")
         for route in ("/detect-anomaly", "/explain", "/analyze"):
             assert client.post(route, json={**SAMPLE_READING, "torque_nm": -1}).status_code == 422
+        batch = client.post("/analyze/batch", json={"observations": [SAMPLE_READING] * 3}).raise_for_status().json()
         history = client.get("/predictions", params={"limit": 1}).raise_for_status().json()
 
     assert math.isclose(anomaly["anomaly_threshold"], BENCHMARK_ANOMALY_THRESHOLD, rel_tol=1e-9)
@@ -35,6 +36,12 @@ def main() -> None:
     assert {key: prediction.get(key) for key in explained} == explained
     assert analysis["explanation"] == explanation and analysis["anomaly"] == anomaly
     assert history["items"][0]["prediction_id"] == prediction["prediction_id"]
+    # A batch returns the same values and stays out of the history by default.
+    assert batch["saved"] is False and batch["items"] == [{
+        "failure_probability": prediction["failure_probability"], "alert": prediction["alert"],
+        "anomaly_score": anomaly["anomaly_score"], "is_anomaly": anomaly["is_anomaly"],
+        "leading": explanation["contributions"][0], "prediction_id": None,
+    }] * 3
     print(json.dumps({"prediction": explained, "explanation": explanation, "anomaly": anomaly}, sort_keys=True))
 
 

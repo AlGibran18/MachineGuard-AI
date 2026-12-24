@@ -1,7 +1,7 @@
 import json
 import math
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -13,6 +13,7 @@ import httpx
 from streamlit.testing.v1 import AppTest
 
 from src.dashboard import client
+from src.dashboard.batch import SAMPLE
 
 
 ENTRYPOINT = Path(__file__).resolve().parents[1] / "src" / "dashboard" / "app.py"
@@ -378,14 +379,18 @@ def test_history_filters_are_sent_to_the_api(monkeypatch):
     seen = []
     app = open_dashboard(monkeypatch, serve_history([record()], seen), "history")
     assert seen[-1] == {"limit": "20", "offset": "0"}
-    for label, value in (("Decision", True), ("Anomaly result", "flagged")):
+    for label, value in (("Decision", True), ("Anomaly result", "flagged"), ("Source", "csv")):
         next(widget for widget in app.selectbox if widget.label == label).select(value)
     app.session_state["filter_outcome"] = "missing"
+    app.session_state["filter_machine"] = "Press-01"
     app.date_input[0].set_value((date(2026, 1, 1), date(2026, 1, 2)))
     app.run()
     assert not app.exception
     assert seen[-1] == {"limit": "20", "offset": "0", "outcome": "missing", "alert": "true", "anomaly": "flagged",
-                        "date_from": "2026-01-01", "date_to": "2026-01-02"}
+                        "date_from": "2026-01-01", "date_to": "2026-01-02", "source": "csv", "machine_id": "Press-01"}
+    app.session_state["filter_machine"] = "=1+1"
+    app.run()
+    assert "machine_id" not in seen[-1] and "This filter is not applied" in app.warning[0].value
 
 
 @pytest.mark.parametrize("stored", [21, 41])
@@ -592,3 +597,76 @@ def test_read_only_pages_stop_cleanly_when_api_is_unavailable(monkeypatch, page)
     app = open_dashboard(monkeypatch, handler, page)
     assert "API offline" in badges(app) and len(app.warning) == 1
     assert not app.metric and not app.dataframe
+
+
+SIMULATED = {"source": "simulator", "machine_id": "Tool-wear-01"}
+
+
+def machine_body(minutes=0, **changes):
+    moment = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(timespec="microseconds")
+    latest = record(**{**SIMULATED, "predicted_at": moment, **changes})
+    point = {name: latest[name] for name in ("predicted_at", "failure_probability", "alert", "is_anomaly")}
+    return {"machine_id": latest["machine_id"], "latest": latest, "trend": [point]}
+
+
+def test_live_machines_separate_reporting_and_quiet_machines(monkeypatch):
+    machines = [machine_body(), machine_body(5, machine_id="Normal-01")]
+    monkeypatch.setitem(READ_ROUTES, "/machines", machines)
+    app = open_dashboard(monkeypatch, serve(None), "machines")
+    assert app.info[0].value.startswith("Simulated data")
+    assert shown_metrics(app)["Machines reporting"] == "1 of 2" and shown_metrics(app)["With a failure alert"] == "1"
+    assert values(app.subheader) == ["Tool-wear-01", "Normal-01"]
+    assert badges(app).count("No new readings") == 1
+    assert len(app.get("vega_lite_chart")) == 2
+
+    monkeypatch.setitem(READ_ROUTES, "/machines", [])
+    app = open_dashboard(monkeypatch, serve(None), "machines")
+    assert "--profile simulator" in app.code[0].value and not app.metric
+
+
+def test_simulated_predictions_are_marked_outside_the_live_view(monkeypatch):
+    items = [record(1, **SIMULATED), record(2, source="manual")]
+    app = open_dashboard(monkeypatch, serve_history(items), "overview")
+    assert app.info[0].value == "Simulated data: 1 of the 2 predictions in view come from the sensor simulator."
+    app = open_dashboard(monkeypatch, serve_history(items), "history")
+    assert app.dataframe[0].value["Source"].tolist() == ["Simulator", "Manual"]
+
+
+def batch_handler(seen):
+    def handler(request):
+        if request.url.path != "/analyze/batch":
+            return serve(None)(request)
+        body = json.loads(request.content)
+        seen.append(body)
+        items = [{
+            "failure_probability": 0.1 * (index + 1), "alert": index > 2, "anomaly_score": 0.7, "is_anomaly": True,
+            "leading": {"feature": "torque_nm", "value": 44.1, "contribution": -1.5}, "prediction_id": None,
+        } for index in range(len(body["observations"]))]
+        return httpx.Response(200, json={
+            "model_run_id": "example-run", "model_version": "3", "decision_threshold": 0.35, "anomaly_threshold": 0.6,
+            "detector_version": "2", "saved": body["save"], "items": items,
+        })
+    return handler
+
+
+def test_batch_file_is_analyzed_and_sorted_by_score(monkeypatch):
+    seen = []
+    app = open_dashboard(monkeypatch, batch_handler(seen), "batch")
+    analyze = next(button for button in app.button if button.label == "Analyze file")
+    assert analyze.disabled
+    app.file_uploader[0].set_value(("readings.csv", (SAMPLE + "Mill-03,X,1,2,3,4,5\n").encode(), "text/csv")).run()
+    assert not seen and not app.metric
+    next(button for button in app.button if button.label == "Analyze file").click().run()
+    assert not app.exception
+    assert len(seen[0]["observations"]) == 4 and seen[0]["save"] is False
+    assert shown_metrics(app) == {"Rows analyzed": "4", "Failure alerts": "1", "Anomalies": "4", "Rows not used": "1"}
+    results, rejected = (item.value for item in app.dataframe)
+    assert results["Machine"].tolist() == ["Mill-02", "Mill-01", "Press-02", "Press-01"]
+    assert results["Largest effect"][0] == "Torque (44.1 Nm) lowers the score"
+    assert rejected.to_dict("records") == [{"Row": 6, "Reason": "Product type must be L, M, or H."}]
+
+    # Another file hides the results of the previous one.
+    app.file_uploader[0].set_value(("other.csv", SAMPLE.encode(), "text/csv")).run()
+    assert not app.metric
+    app.file_uploader[0].set_value(("broken.csv", b"a,b\n1,2\n", "text/csv")).run()
+    assert "has no column for" in app.error[0].value and not app.metric

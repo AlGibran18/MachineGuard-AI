@@ -11,7 +11,7 @@ keys() { compose run --rm --no-deps -T access-keys "$@"; }
 cleanup() {
     local status=$?
     if (( status != 0 )); then compose logs >&2 || true; fi
-    compose down --volumes || true
+    compose --profile simulator down --volumes || true
 }
 trap cleanup EXIT
 
@@ -48,9 +48,17 @@ printf '%s\n' "$rotated" | compose exec -T dashboard python docker/access_smoke.
 compose exec -T dashboard python docker/smoke.py
 echo 'The dashboard key was rotated without a restart.'
 
-logs="$(compose logs)"
+# The simulator waits for its key instead of failing.
+MACHINEGUARD_SIMULATOR_INTERVAL=1 compose --profile simulator up --no-build --no-deps --detach simulator
+keys create simulator --role operator --client simulator
+compose exec -T dashboard python docker/simulator_smoke.py
+simulator="$(compose --profile simulator exec -T simulator cat /access/clients/simulator)"
+compose --profile simulator stop --timeout 10 simulator
+echo 'The simulator sent readings with its own key.'
+
+logs="$(compose --profile simulator logs)"
 current="$(compose exec -T dashboard cat /access/clients/dashboard)"
-for key in "$viewer" "$limited" "$rotated" "$current"; do
+for key in "$viewer" "$limited" "$rotated" "$current" "$simulator"; do
     if [[ -z "$key" || "$logs" == *"$key"* ]]; then
         echo 'A key is empty or appears in the logs.' >&2
         exit 1

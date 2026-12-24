@@ -18,6 +18,8 @@ page = st.navigation({
     "": [st.Page(VIEWS / "overview.py", title="Overview", icon=":material/home:", default=True)],
     "Operations": [
         st.Page(VIEWS / "analysis.py", title="Predictive Analysis", icon=":material/analytics:"),
+        st.Page(VIEWS / "batch.py", title="Batch Analysis", icon=":material/table_view:"),
+        st.Page(VIEWS / "machines.py", title="Live Machines", icon=":material/precision_manufacturing:"),
         st.Page(VIEWS / "history.py", title="Prediction History", icon=":material/history:"),
     ],
     "Models": [

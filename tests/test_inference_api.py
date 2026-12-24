@@ -134,7 +134,7 @@ def test_health_prediction_parity_and_inclusive_threshold(configured_model):
         assert set(client.get("/openapi.json").json()["paths"]) == {
             "/health", "/predict", "/predictions", "/predictions/{prediction_id}", "/predictions/{prediction_id}/feedback",
             "/feedback/quality", "/detect-anomaly", "/explain", "/analyze", "/deployment", "/registry/versions/{version}",
-            "/promotions", "/drift",
+            "/promotions", "/drift", "/analyze/batch", "/machines",
         }
 
 
@@ -327,7 +327,7 @@ def test_keys_protect_every_route_and_rejections_are_counted(configured_model, t
         assert client.post("/predict", content=b" " * 20_000, headers=operator).status_code == 413
         assert client.get("/predictions", headers=viewer).json()["total"] == 1
         metrics = client.get("/metrics").text
-    assert 'machineguard_http_rejections_total{reason="forbidden"} 5.0' in metrics
+    assert 'machineguard_http_rejections_total{reason="forbidden"} 6.0' in metrics
     assert 'machineguard_http_rejections_total{reason="too_large"} 1.0' in metrics
     # Rejected requests must not change the request counts behind the server error alert.
     assert 'machineguard_http_requests_total{route="/predict",status="200"} 1.0' in metrics

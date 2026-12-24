@@ -21,6 +21,7 @@ from mlflow import MlflowClient
 from mlflow.exceptions import MlflowException
 
 from src.anomaly.artifacts import ReferenceDetector, load_reference_detector
+from src.api.schemas import MAX_BATCH_ROWS
 from src.data.ai4i import DEFAULT_DATA_PATH
 from src.models.artifacts import SCORE_ATOL, SCORE_RTOL, VerifiedModel, load_run_validation
 from src.models.margins import matches_score, reconstructs_margin
@@ -32,6 +33,7 @@ API_FIELDS = (
 )
 STARTUP_TIMEOUT_SECONDS = 120
 WARMUP_REQUESTS = 50
+BATCH_TIMINGS = 5
 
 
 def api_readings(inputs: pd.DataFrame) -> list[dict]:
@@ -84,6 +86,23 @@ def compare_responses(responses: list[dict], model: VerifiedModel, reference: Re
         "max_anomaly_score_difference": float(np.max(np.abs(served_anomalies - anomalies))),
         "checks": sorted(checks),
     }
+
+
+def compare_batch(batches: list[dict], analyses: list[dict]) -> dict:
+    """Require every batch result to equal the response of a single request exactly."""
+    items = [(batch, item) for batch in batches for item in batch["items"]]
+    if len(items) != len(analyses):
+        raise ValueError("The batch route did not answer every validation observation.")
+    for index, ((batch, item), single) in enumerate(zip(items, analyses)):
+        prediction, anomaly = single["prediction"], single["anomaly"]
+        expected = {
+            "failure_probability": prediction["failure_probability"], "alert": prediction["alert"],
+            "anomaly_score": anomaly["anomaly_score"], "is_anomaly": anomaly["is_anomaly"],
+            "leading": single["explanation"]["contributions"][0], "prediction_id": None,
+        }
+        if item != expected or batch["model_run_id"] != prediction["model_run_id"]:
+            raise ValueError(f"Validation row {index} has a different result in the batch route.")
+    return {"observations": len(items), "requests": len(batches), "exact_matches": len(items)}
 
 
 def summarize_latency(seconds: list[float]) -> dict[str, float]:
@@ -174,6 +193,14 @@ def audit(store: Path, run_id: str, data_path: Path, clients: int, samples: int)
         ]:
             raise ValueError("The /predict and /analyze routes returned different failure scores.")
 
+        batches = [{"observations": readings[start:start + MAX_BATCH_ROWS]} for start in range(0, len(readings), MAX_BATCH_ROWS)]
+        parity["batch"] = compare_batch([sender("/analyze/batch")(batch) for batch in batches], analyses)
+        durations = []
+        for _ in range(BATCH_TIMINGS):
+            start = perf_counter()
+            sender("/analyze/batch")(batches[0])
+            durations.append(perf_counter() - start)
+
         latency = {}
         for route in ("/predict", "/analyze"):
             send, durations = sender(route), []
@@ -194,6 +221,10 @@ def audit(store: Path, run_id: str, data_path: Path, clients: int, samples: int)
             "sequential_latency": {"requests": samples, **latency},
             "throughput_requests_per_second": {
                 "clients": clients, "/predict": round(predict_rate, 1), "/analyze": round(analyze_rate, 1),
+            },
+            "batch": {
+                "rows": len(batches[0]["observations"]), "median_seconds": round(float(np.median(durations)), 3),
+                "rows_per_second": round(len(batches[0]["observations"]) / float(np.median(durations))),
             },
             "memory_after_startup": idle,
             "memory_after_load": loaded,

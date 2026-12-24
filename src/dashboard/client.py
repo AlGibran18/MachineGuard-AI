@@ -13,8 +13,8 @@ from pydantic import TypeAdapter
 
 from src.access_keys import client_headers
 from src.api.schemas import (
-    AnalysisResponse, DeploymentResponse, DriftReport, FeedbackRequest, HealthResponse, PredictionDetail, PredictionHistory,
-    PredictionRecord, QualityReport, SourcePromotion, VersionDetail,
+    AnalysisResponse, BatchObservation, BatchRequest, BatchResponse, DeploymentResponse, DriftReport, FeedbackRequest,
+    HealthResponse, MachineStatus, PredictionDetail, PredictionHistory, PredictionRecord, QualityReport, SourcePromotion, VersionDetail,
 )
 
 
@@ -46,6 +46,7 @@ STAGES = (
     ("Production", "Final promoted model", "MACHINEGUARD_PRODUCTION_URL"),
 )
 STAGE_TIMEOUT_SECONDS = 4.0
+BATCH_TIMEOUT_SECONDS = 30.0
 IDENTITY_LABELS = {
     "registry_model": "Registry model", "model_version": "Registry version", "model_run_id": "Model run ID",
     "model_source": "Feedback source", "approval_run_id": "Approval run ID", "deployment_id": "Deployment ID",
@@ -143,7 +144,7 @@ def check_health(client: httpx.Client) -> HealthResponse:
 def analyze(client: httpx.Client, readings: dict[str, str | int | float]) -> AnalysisResponse:
     """Request the prediction, its explanation, and the anomaly result in one call."""
     try:
-        response = client.post("/analyze", json=readings)
+        response = client.post("/analyze", params={"source": "manual"}, json=readings)
     except httpx.TimeoutException as error:
         raise DashboardAPIError("The prediction request timed out. Try again.") from error
     except (httpx.RequestError, httpx.InvalidURL) as error:
@@ -167,6 +168,25 @@ def analyze(client: httpx.Client, readings: dict[str, str | int | float]) -> Ana
         raise DashboardAPIError(f"The prediction API returned HTTP {response.status_code}. Try again.") from error
     except ValueError as error:
         raise DashboardAPIError("The prediction API returned an unexpected response.") from error
+
+
+def analyze_batch(client: httpx.Client, observations: list[BatchObservation], save: bool) -> BatchResponse:
+    """Analyze validated observations and require one result for each of them."""
+    try:
+        response = client.post(
+            "/analyze/batch", json=BatchRequest(observations=observations, save=save).model_dump(), timeout=BATCH_TIMEOUT_SECONDS,
+        )
+        _check_access(response)
+        if response.status_code in (413, 422):
+            raise DashboardAPIError("The API rejected the file. Check its values and size, then try again.")
+        result = BatchResponse.model_validate_json(response.raise_for_status().content, strict=True)
+        if len(result.items) != len(observations):
+            raise ValueError("The API did not answer every row.")
+        return result
+    except httpx.TimeoutException as error:
+        raise DashboardAPIError("The batch request timed out. Try a smaller file.") from error
+    except (httpx.HTTPError, ValueError) as error:
+        raise DashboardAPIError("The batch analysis is unavailable. Try again.") from error
 
 
 def _read[Result](client: httpx.Client, path: str, schema: type[Result], message: str, params: dict | None = None) -> Result:
@@ -198,6 +218,10 @@ def quality_report(client: httpx.Client) -> QualityReport:
 
 def deployment(client: httpx.Client) -> DeploymentResponse:
     return _read(client, "/deployment", DeploymentResponse, "Deployment details are unavailable. Refresh and try again.")
+
+
+def machine_status(client: httpx.Client) -> list[MachineStatus]:
+    return _read(client, "/machines", list[MachineStatus], "The live machine readings are unavailable. Refresh and try again.")
 
 
 def drift_report(client: httpx.Client) -> DriftReport:

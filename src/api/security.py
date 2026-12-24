@@ -19,6 +19,10 @@ from src.access_keys import KEY_HEADER, KEYS_FILE, KeyRecord, digest, read_keys
 RATE_LIMIT = "MACHINEGUARD_REQUESTS_PER_MINUTE"
 DEFAULT_REQUESTS_PER_MINUTE = 600
 MAX_BODY_BYTES = 16 * 1024
+# One batch replaces up to 500 requests, so it needs a larger body and uses more of the limit.
+BATCH_PATH = "/analyze/batch"
+MAX_BATCH_BYTES = 256 * 1024
+BATCH_COST = 10
 MAX_TRACKED_CLIENTS = 10_000
 # Health checks and Prometheus scrapes work without a key. They return no readings or predictions.
 OPEN_PATHS = ("/health", "/metrics")
@@ -40,7 +44,7 @@ INVALID_KEY = Rejection(401, "invalid_key", f"A valid {KEY_HEADER} header is req
 FORBIDDEN = Rejection(403, "forbidden", "This key can only read. Use an operator key.")
 KEYS_UNAVAILABLE = Rejection(503, "keys_unavailable", "API keys are temporarily unavailable.")
 # The rest of the oversized body is never read, so the connection cannot be reused.
-TOO_LARGE = Rejection(413, "too_large", f"The request body is larger than {MAX_BODY_BYTES // 1024} KB.", {"Connection": "close"})
+TOO_LARGE = Rejection(413, "too_large", "The request body is too large.", {"Connection": "close"})
 
 
 class KeyStore:
@@ -78,16 +82,17 @@ class RateLimiter:
         self.default, self.clock = requests_per_minute, clock
         self.buckets: OrderedDict[str, tuple[float, float]] = OrderedDict()
 
-    def wait(self, client: str, limit: int | None = None) -> float:
-        """Use one request and return zero, or return the seconds until the next request is allowed."""
+    def wait(self, client: str, limit: int | None = None, cost: int = 1) -> float:
+        """Use the cost of one request and return zero, or return the seconds until the request is allowed."""
         limit, now = limit or self.default, self.clock()
+        cost = min(cost, limit)
         tokens, updated = self.buckets.pop(client, (float(limit), now))
         tokens = min(limit, tokens + (now - updated) * limit / 60)
-        allowed = tokens >= 1
-        self.buckets[client] = (tokens - allowed, now)
+        allowed = tokens >= cost
+        self.buckets[client] = (tokens - cost * allowed, now)
         if len(self.buckets) > MAX_TRACKED_CLIENTS:
             self.buckets.popitem(last=False)
-        return 0.0 if allowed else (1 - tokens) * 60 / limit
+        return 0.0 if allowed else (cost - tokens) * 60 / limit
 
 
 def client_address(scope: Scope) -> str:
@@ -133,7 +138,7 @@ class AccessPolicy:
                 if record.role != "operator" and scope["method"] not in READ_METHODS:
                     denied = FORBIDDEN
         # Rejected keys also use up requests, which slows down guessing.
-        wait = self.limiter.wait(client, limit)
+        wait = self.limiter.wait(client, limit, BATCH_COST if scope["path"] == BATCH_PATH else 1)
         if wait:
             return Rejection(429, "rate_limited", "Too many requests. Try again later.",
                              {"Retry-After": str(math.ceil(wait))}), client
@@ -142,15 +147,16 @@ class AccessPolicy:
 
 async def read_body(scope: Scope, receive: Receive) -> list[Message] | None:
     """Read the whole body, or return nothing as soon as it is too large. The declared size is optional."""
+    limit = MAX_BATCH_BYTES if scope["path"] == BATCH_PATH else MAX_BODY_BYTES
     declared = next((value for name, value in scope["headers"] if name == b"content-length"), b"0")
-    if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+    if declared.isdigit() and int(declared) > limit:
         return None
     messages, size, more = [], 0, True
     while more:
         message = await receive()
         messages.append(message)
         size += len(message.get("body", b""))
-        if size > MAX_BODY_BYTES:
+        if size > limit:
             return None
         more = message["type"] == "http.request" and message.get("more_body", False)
     return messages

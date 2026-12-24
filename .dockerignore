@@ -15,3 +15,4 @@
 !docker/feedback_smoke.py
 !docker/analysis_smoke.py
 !docker/access_smoke.py
+!docker/simulator_smoke.py

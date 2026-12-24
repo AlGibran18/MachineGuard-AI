@@ -20,6 +20,7 @@ def test_published_ports_are_limited_to_the_host_loopback_interface():
 def test_application_services_run_with_restricted_privileges():
     assert set(APPLICATION) == {
         "prepare-model", "access-keys", "api", "dashboard", "staging-api", "canary-api", "production-api", "alert-webhook",
+        "simulator",
     }
     for service in APPLICATION.values():
         assert service["cap_drop"] == ["ALL"]
@@ -56,7 +57,8 @@ def test_api_services_hold_key_digests_and_only_clients_hold_keys():
     mounts = {name: set(service.get("volumes", [])) for name, service in SERVICES.items()}
     apis = {"api", "staging-api", "canary-api", "production-api"}
     assert {name for name in mounts if "api-keys:/access/api:ro" in mounts[name]} == apis
-    assert {name for name in mounts if "client-keys:/access/clients:ro" in mounts[name]} == {"dashboard", "canary-api"}
+    assert {name for name in mounts if "client-keys:/access/clients:ro" in mounts[name]} == {
+        "dashboard", "canary-api", "simulator"}
     assert {name for name in mounts if any(volume.startswith(("api-keys", "client-keys")) and not volume.endswith(":ro")
                                            for volume in mounts[name])} == {"access-keys"}
     for name in apis:

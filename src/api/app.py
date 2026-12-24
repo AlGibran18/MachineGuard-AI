@@ -18,14 +18,14 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from src import __version__
 from src.anomaly.artifacts import load_reference_detector
-from src.api.analysis import detect, explain, logger
+from src.api.analysis import analyze_batch, detect, explain, logger
 from src.api.deployment import describe_deployment, served_model, source_promotions, version_detail
 from src.api.metrics import ApiMetrics
 from src.api.schemas import (
     DETECTOR_UNAVAILABLE, DRIFT_UNAVAILABLE, EXPLANATION_UNAVAILABLE, OTHER_MODEL, REGISTRY_UNAVAILABLE,
-    AnalysisResponse, AnomalyResponse, DeploymentResponse, DriftReport, ExplainedPrediction, FeedbackRequest,
-    HealthResponse, PredictionDetail, PredictionHistory, PredictionRecord, PredictionRequest, PredictionResponse,
-    QualityReport, SourcePromotion, VersionDetail,
+    AnalysisResponse, AnomalyResponse, BatchItem, BatchRequest, BatchResponse, DeploymentResponse, DriftReport,
+    ExplainedPrediction, FeedbackRequest, HealthResponse, MachineId, MachineStatus, PredictionDetail, PredictionHistory,
+    PredictionRecord, PredictionRequest, PredictionResponse, QualityReport, Source, SourcePromotion, VersionDetail,
 )
 from src.api.security import AccessPolicy, SecurityMiddleware
 from src.models.artifacts import ModelArtifact, load_serving_artifact
@@ -35,7 +35,7 @@ from src.monitoring.live_drift import WINDOW_PREDICTIONS, DriftMonitor, load_dri
 from src.track_experiment import tracking_uri
 
 
-OBSERVED_ROUTES = ("/health", "/predict", "/analyze", "/explain", "/detect-anomaly")
+OBSERVED_ROUTES = ("/health", "/predict", "/analyze", "/analyze/batch", "/explain", "/detect-anomaly")
 
 
 def create_app() -> FastAPI:
@@ -180,7 +180,10 @@ def create_app() -> FastAPI:
 
     def score(payload: PredictionRequest, request: Request) -> PredictionResponse:
         artifact: ModelArtifact = request.app.state.artifact
-        probability = float(artifact.pipeline.predict_proba(payload.to_model_input())[0, 1])
+        return decide(float(artifact.pipeline.predict_proba(payload.to_model_input())[0, 1]), request)
+
+    def decide(probability: float, request: Request) -> PredictionResponse:
+        artifact: ModelArtifact = request.app.state.artifact
         return PredictionResponse(
             failure_probability=probability,
             alert=probability >= artifact.threshold,
@@ -191,8 +194,9 @@ def create_app() -> FastAPI:
 
     def record(
         payload: PredictionRequest, request: Request, prediction: PredictionResponse, anomaly: AnomalyResponse | None = None,
+        source: str = "api", machine_id: str | None = None,
     ) -> PredictionResponse:
-        prediction = request.app.state.feedback.record(payload, prediction, anomaly)
+        prediction = request.app.state.feedback.record(payload, prediction, anomaly, source, machine_id)
         if prediction.alert:
             metrics.alerts.inc()
         return prediction
@@ -216,29 +220,64 @@ def create_app() -> FastAPI:
         return ExplainedPrediction(**prediction.model_dump(), explanation=explanation)
 
     @app.post("/analyze", response_model_exclude_none=True)
-    def analyze(payload: PredictionRequest, request: Request) -> AnalysisResponse:
+    def analyze(
+        payload: PredictionRequest, request: Request, source: Source = "api", machine_id: MachineId | None = None,
+    ) -> AnalysisResponse:
+        """Analyze one observation. The source and machine name label the stored prediction and never reach the model."""
         prediction = score(payload, request)
         explanation = explain(request.app.state.artifact, payload, prediction.failure_probability)
         detector = request.app.state.detector
         anomaly = detect(detector, payload) if detector is not None else None
         return AnalysisResponse(
-            prediction=record(payload, request, prediction, anomaly),
+            prediction=record(payload, request, prediction, anomaly, source, machine_id),
             explanation=explanation,
             explanation_error=None if explanation else EXPLANATION_UNAVAILABLE,
             anomaly=anomaly,
             anomaly_error=None if anomaly else DETECTOR_UNAVAILABLE,
         )
 
+    @app.post("/analyze/batch")
+    def analyze_many(payload: BatchRequest, request: Request) -> BatchResponse:
+        """Analyze up to 500 observations. Results enter the prediction history only when requested."""
+        state = request.app.state
+        rows = payload.observations
+        results = analyze_batch(state.artifact, state.detector, rows)
+        predictions = [decide(probability, request) for probability, _, _ in results]
+        if payload.save:
+            predictions = state.feedback.record_many([
+                (row, prediction, anomaly, row.machine_id)
+                for row, prediction, (_, anomaly, _) in zip(rows, predictions, results, strict=True)
+            ], "csv")
+            metrics.alerts.inc(sum(prediction.alert for prediction in predictions))
+        reference = results[0][1]
+        return BatchResponse(
+            model_run_id=state.selection.run_id, model_version=state.selection.model_version,
+            decision_threshold=state.artifact.threshold, saved=payload.save,
+            anomaly_threshold=reference and reference.anomaly_threshold, detector_version=reference and reference.detector_version,
+            items=[BatchItem(
+                failure_probability=prediction.failure_probability, alert=prediction.alert, leading=leading,
+                anomaly_score=anomaly and anomaly.anomaly_score, is_anomaly=anomaly and anomaly.is_anomaly,
+                prediction_id=prediction.prediction_id,
+            ) for prediction, (_, anomaly, leading) in zip(predictions, results, strict=True)],
+        )
+
+    @app.get("/machines")
+    def machines(request: Request) -> list[MachineStatus]:
+        """List the simulated machines with their newest prediction and recent scores."""
+        return request.app.state.feedback.machines()
+
     @app.get("/predictions")
     def prediction_history(
         request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 20, offset: Annotated[int, Query(ge=0, le=2**63-1)] = 0,
         alert: bool | None = None, anomaly: Literal["flagged", "in_range", "not_checked"] | None = None,
         outcome: Literal["missing", "recorded", "failure", "no_failure"] | None = None,
-        date_from: date | None = None, date_to: date | None = None,
+        date_from: date | None = None, date_to: date | None = None, source: Source | None = None,
+        machine_id: MachineId | None = None,
     ) -> PredictionHistory:
         """List predictions from the newest. Filters combine, and the inclusive dates use UTC."""
         return request.app.state.feedback.history(
             limit, offset, alert=alert, anomaly=anomaly, outcome=outcome, date_from=date_from, date_to=date_to,
+            source=source, machine_id=machine_id,
         )
 
     @app.get("/predictions/{prediction_id}")
