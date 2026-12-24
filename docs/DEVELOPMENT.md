@@ -98,7 +98,7 @@ MachineGuard-AI/
 │   ├── analysis_smoke.py          # Verify anomaly, explanation, and analysis responses
 │   ├── access_smoke.py            # Verify blocked requests against the running API
 │   ├── access_smoke.sh            # Verify startup, limits, and rotation with API keys
-│   ├── caddy/Caddyfile            # HTTPS entry point of a public demo
+│   ├── caddy/                     # HTTPS entry point of a public demo and its image
 │   ├── feedback_smoke.py          # Verify feedback and quality after service transitions
 │   ├── monitoring_smoke.py       # Verify demo traffic in Prometheus
 │   ├── prepare_model.py          # Verify and select the Compose model run

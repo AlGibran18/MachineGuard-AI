@@ -11,6 +11,8 @@ The publication job builds and tests the image, runs the Trivy audit, pushes it 
 
 The fresh verification runner downloads the audit artifact, verifies both signatures through the GitHub API and directly from GHCR, and compares the signed CycloneDX inventory with the original audit file. It requires the expected repository, workflow, branch, commit, and GitHub-hosted runner identity. Negative checks exercise an incorrect commit, branch, signer workflow, and image digest. The verified image then runs the existing prediction and restart smoke test.
 
+The `publish-proxy` job signs and verifies the proxy image of the [online demo](ONLINE_DEMO.md#the-proxy-image) in the same way. `docker/verify_attestations.py` accepts its digest too.
+
 PR builds use an isolated local registry and read-only permissions. The verification branch `phase-10e/artifact-provenance` publishes a `candidate-<commit>` image to exercise the full signing and verification path before merging. Main branch releases use `sha-<commit>` tags.
 
 ## Verify a release in Codespaces

@@ -116,7 +116,8 @@ services:
 
   # Optional HTTPS entry point. It shares a network only with the dashboard, so it cannot reach the APIs.
   proxy:
-    image: caddy:2.11.9-alpine
+    image: ${MACHINEGUARD_PROXY_IMAGE:-${COMPOSE_PROJECT_NAME}-proxy:local}
+    build: docker/caddy
     profiles: [public]
     restart: "${MACHINEGUARD_RESTART:-no}"
     cap_drop: [ALL]
@@ -140,7 +141,7 @@ services:
       - "${MACHINEGUARD_HTTP_PORT:-80}:80"
       - "${MACHINEGUARD_HTTPS_PORT:-443}:443"
     healthcheck:
-      test: [CMD, nc, -z, 127.0.0.1, "443"]
+      test: [CMD, caddy, healthcheck]
       interval: 5s
       timeout: 5s
       retries: 12

@@ -24,6 +24,11 @@ if [[ -n "${MACHINEGUARD_IMAGE:-}" ]]; then
 else
     compose build api
 fi
+if [[ -n "${MACHINEGUARD_PROXY_IMAGE:-}" ]]; then
+    docker image inspect "$MACHINEGUARD_PROXY_IMAGE" >/dev/null
+else
+    compose build proxy
+fi
 cookie_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 cat > "$MACHINEGUARD_DASHBOARD_SECRETS" <<EOF
 [auth]
@@ -48,7 +53,7 @@ compose exec -T dashboard python docker/public_smoke.py
 
 https_port="$(compose port proxy 443 | sed 's/.*://')"
 http_port="$(compose port proxy 80 | sed 's/.*://')"
-compose exec -T proxy cat /data/caddy/pki/authorities/local/root.crt > "$secrets/root.crt"
+compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$secrets/root.crt"
 site="https://$MACHINEGUARD_PUBLIC_DOMAIN:$https_port"
 request() {
     curl --silent --show-error --max-time 20 --noproxy '*' --cacert "$secrets/root.crt" \
@@ -68,7 +73,14 @@ head --bytes 3000000 /dev/zero > "$secrets/large"
 echo 'The site uses HTTPS, redirects HTTP, and sends the security headers.'
 
 # The proxy shares no network with the APIs, and only the proxy listens beyond the loopback interface.
-if compose exec -T proxy wget -q -T 5 -O /dev/null http://api:8000/health; then
+# The proxy image has no tools, so the application image looks out from the proxy's network.
+from_proxy() {
+    docker run --rm --network "container:$(compose ps --quiet proxy)" --entrypoint python \
+        "$(docker inspect --format '{{.Config.Image}}' "$(compose ps --quiet api)")" \
+        -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)' "$1"
+}
+from_proxy http://dashboard:8501/_stcore/health
+if from_proxy http://api:8000/health 2>/dev/null; then
     echo 'The public proxy can reach the API.' >&2
     exit 1
 fi

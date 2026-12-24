@@ -2,7 +2,7 @@
 
 MachineGuard AI publishes a shared `linux/amd64` image for model preparation, FastAPI, and Streamlit. The workflow tests the image with Compose before pushing it to `ghcr.io/algibran18/machineguard-ai`. A fresh runner pulls the published digest, verifies the source revision label, and repeats the prediction and volume persistence checks. The run summary lists the tag and full digest reference.
 
-Pushes to `main` produce `sha-<full-git-commit>` tags. The Phase 8B and Phase 10E verification branches use `candidate-<full-git-commit>` so reviewers can test a registry image before the release workflow runs on `main`. Phase 10E adds signed build provenance and SBOM attestations for the published digest. [Verify signed artifacts](ARTIFACT_PROVENANCE.md)
+Pushes to `main` produce `sha-<full-git-commit>` tags. The Phase 8B and Phase 10E verification branches use `candidate-<full-git-commit>` so reviewers can test a registry image before the release workflow runs on `main`. The proxy of the [online demo](ONLINE_DEMO.md#the-proxy-image) is published to the same package with `proxy-sha-<full-git-commit>` tags. Phase 10E adds signed build provenance and SBOM attestations for the published digest. [Verify signed artifacts](ARTIFACT_PROVENANCE.md)
 
 ## Run a published image
 
