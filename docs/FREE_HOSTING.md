@@ -1,6 +1,6 @@
 # Host the demo for free
 
-[Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud) runs the public demo without a server or a domain. It starts a single process, so `src/dashboard/streamlit_app.py` prepares the model, starts the API and the simulator inside the same container, and then shows the regular dashboard.
+[Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud) runs the public demo without a server or a domain. It starts a single process, so `src/dashboard/streamlit_app.py` prepares the model, starts the API and the simulator inside the same container, and then shows the regular dashboard. The demo of this repository is at [machineguard-algibran.streamlit.app](https://machineguard-algibran.streamlit.app).
 
 ```mermaid
 flowchart LR
@@ -14,7 +14,7 @@ flowchart LR
 ## Deploy
 
 1. Sign in at [share.streamlit.io](https://share.streamlit.io) with the GitHub account that owns the repository.
-2. Select **Create app**, then the option for an existing app.
+2. Select **Create app**, then **Deploy a public app from GitHub**.
 3. Enter the repository, the branch `main`, and the file path `src/dashboard/streamlit_app.py`. Choose a subdomain.
 4. Under **Advanced settings**, select Python 3.12. Leave the secrets empty.
 5. Select **Deploy**.

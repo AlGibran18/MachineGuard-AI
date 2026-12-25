@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://machineguard-algibran.streamlit.app"><img src="https://img.shields.io/badge/live_demo-open-FF4B4B?logo=streamlit&amp;logoColor=white" alt="Open the live demo"></a>
   <a href="https://github.com/AlGibran18/MachineGuard-AI/actions/workflows/tests.yml"><img src="https://github.com/AlGibran18/MachineGuard-AI/actions/workflows/tests.yml/badge.svg?branch=main" alt="Test status"></a>
   <a href="https://github.com/AlGibran18/MachineGuard-AI/releases/latest"><img src="https://img.shields.io/github/v/release/AlGibran18/MachineGuard-AI?color=0F8F84" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/python-3.12-0F8F84" alt="Python 3.12">
@@ -10,6 +11,8 @@
 </p>
 
 **MachineGuard AI** reads six operating conditions of a machine, estimates its failure risk, and shows which readings moved the score. Around that model is a complete MLOps system: verified data, tracked experiments, human-approved releases, gradual traffic, monitoring, and rollback.
+
+**[Open the live demo](https://machineguard-algibran.streamlit.app)** to explore the dashboard and analyze your own readings without an account. The demo sleeps after 12 hours without visitors, so the first page can take a few minutes.
 
 [Results](#results) · [How it works](#how-it-works) · [Quick start](#quick-start) · [Design decisions](#design-decisions) · [Limitations](#limitations) · [Documentation](#documentation)
 
