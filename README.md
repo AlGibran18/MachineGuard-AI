@@ -16,7 +16,7 @@
 
 [Results](#results) · [How it works](#how-it-works) · [Quick start](#quick-start) · [Design decisions](#design-decisions) · [Limitations](#limitations) · [Documentation](#documentation)
 
-![Predictive Analysis page with a failure score of 93.31%, a normal anomaly score, and torque-wear load as the largest contribution](docs/images/dashboard.png)
+![Tour of the dashboard: the overview, an analysis with its reasons, a ranked CSV file, simulated machines, and model monitoring](docs/images/demo.gif)
 
 ## Problem and solution
 
@@ -83,7 +83,7 @@ A candidate model must pass every step before it receives all gateway traffic. I
 
 ## Dashboard
 
-The overview puts flagged predictions without a recorded outcome first. Every stored prediction opens with its readings, results, and explanation. The screenshots show a local demo that replays AI4I rows and runs the sensor simulator.
+The tour above shows the guest demo with simulated machines. The overview puts flagged predictions without a recorded outcome first. Every stored prediction opens with its readings, results, and explanation. The screenshots below show a local demo that replays AI4I rows and runs the sensor simulator.
 
 ![Overview page with recent failure scores, the investigation queue, recent predictions, and the deployed model](docs/images/dashboard-overview.png)
 
