@@ -18,6 +18,7 @@
 - Share the charts of the live view between its viewers and turn off the forced memory cleanup of Streamlit. With 20 viewers, the median refresh fell from 888 ms to 130 ms.
 - Limit container logs to 30 MB per service.
 - Build the HTTPS proxy from source with patched dependencies and no operating system. High vulnerabilities fall from 13 in the official Caddy image to 1, which has no fix yet.
+- Add an entry point that runs the whole guest demo inside one Streamlit app, for free hosting on Streamlit Community Cloud.
 - Keep a canary rollout active when a backend is busy or rejects the gateway key.
 
 ## 1.0.0

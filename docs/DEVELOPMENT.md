@@ -87,6 +87,7 @@ MachineGuard-AI/
 │   ├── MONITORING.md              # Prometheus setup, queries, and demo traffic
 │   ├── PREPROCESSING.md           # Split, transforms, and evaluation protocol
 │   ├── PREDICTION_FEEDBACK.md      # Prediction history, feedback, and quality metrics
+│   ├── FREE_HOSTING.md            # Guest demo on Streamlit Community Cloud
 │   ├── ONLINE_DEMO.md             # Public dashboard with HTTPS and an owner login
 │   ├── RECOVERY.md                # Backup and disaster recovery
 │   ├── REGISTRY_DEPLOYMENT.md     # Registry-driven deployment and recovery
@@ -104,6 +105,8 @@ MachineGuard-AI/
 │   ├── prepare_model.py          # Verify and select the Compose model run
 │   ├── model_state.py            # Export and restore the model volume
 │   ├── recovery.py               # Package and verify release backups
+│   ├── hosted_smoke.py            # Verify the demo inside one Streamlit app
+│   ├── hosted_smoke.sh            # Run that check on the system of the free host
 │   ├── public_smoke.py            # Verify the guest key and visitor limit
 │   ├── public_smoke.sh            # Verify HTTPS and private services of a public demo
 │   ├── registry_smoke.sh          # Verify registry deployments and recovery
@@ -218,6 +221,7 @@ MachineGuard-AI/
 │   ├── prepare_detector.py        # CLI for the served anomaly detector artifact
 │   ├── retrain_candidate.py       # CLI for verified candidate retraining and evaluation
 │   ├── model_registry.py         # CLI for the MLflow registry and promotion gate
+│   ├── hosted.py                  # Runs the demo services inside one Streamlit app
 │   ├── simulator.py               # CLI that sends simulated machine readings
 │   ├── source_revision.py         # Source commit and working tree state without git
 │   ├── staging_deployment.py     # Verify, pin, and probe approved staging candidates
