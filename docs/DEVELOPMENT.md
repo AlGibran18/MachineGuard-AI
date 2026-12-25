@@ -39,6 +39,22 @@ The restore command checks the benchmark SHA-256 and writes `data/raw/ai4i2020.c
 
 The experiment commands print JSON and accept `--data` for another path to an AI4I CSV. Update direct dependencies in `requirements.in` and regenerate the lock with `uv pip compile --universal --python-version 3.12 requirements.in --output-file requirements.txt`.
 
+## Record the dashboard tour
+
+The GIF in the README is a recording of the guest demo. Node.js, Playwright with Chromium, and FFmpeg are needed only for this step. Start the demo in an environment with the packages of `src/dashboard/requirements.txt`:
+
+```bash
+python -m streamlit run src/dashboard/streamlit_app.py
+```
+
+Open the dashboard once and wait about six minutes, so the simulator can store enough readings for alerts and the drift comparison. Then record the tour:
+
+```bash
+node docs/record_demo.js http://127.0.0.1:8501 docs/images/demo
+```
+
+The script also writes `docs/images/demo.mp4`, which Git ignores. It cuts out page loading and draws the pointer and the captions.
+
 ## Repository structure
 
 The source modules are organized by responsibility.
@@ -79,7 +95,8 @@ MachineGuard-AI/
 │   ├── PROGRESSIVE_CANARY_ROLLOUT.md # Evidence-bound traffic promotion and rollback
 │   ├── FINAL_MODEL_PROMOTION.md   # Source-scoped full deployment and final rollback
 │   ├── SHADOW_EVALUATION.md         # Independent champion-challenger replay
-│   ├── images/                    # README banner and dashboard screenshots
+│   ├── record_demo.js             # Records the tour of the dashboard
+│   ├── images/                    # README banner, dashboard screenshots, and recorded tour
 │   ├── GHCR.md                    # Image publication and digest-pinned runs
 │   ├── INFERENCE_API.md            # Local FastAPI setup and request contract
 │   ├── MLOPS_ROADMAP.md           # Milestones and acceptance criteria

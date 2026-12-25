@@ -15,6 +15,7 @@ Python, XGBoost, scikit-learn, SHAP, MLflow, FastAPI, Streamlit, Docker Compose,
 - Raised cross-validated Average Precision from 0.7583 to 0.8706 with three physics-based features, then released the new model through a quality gate with a tested rollback.
 - Served predictions, exact TreeSHAP explanations, and Isolation Forest anomaly scores through one FastAPI endpoint, with all 1,500 validation results matching the saved artifacts.
 - Implemented a controlled model lifecycle with a quality gate, human approval, staging, canary traffic at 10%, 25%, and 50%, final promotion, and rollback.
+- Published an online demo where visitors can analyze readings but cannot store data.
 - Published signed container images with an SBOM and removed 28 of 81 High vulnerability findings by eliminating an unneeded system package.
 
 ## LinkedIn post
@@ -27,6 +28,7 @@ Python, XGBoost, scikit-learn, SHAP, MLflow, FastAPI, Streamlit, Docker Compose,
 >
 > The part I learned the most from was releasing models safely. A candidate has to pass a quality gate, independent evaluation, and human approval before it receives gradual traffic, and each step can be rolled back.
 >
+> Live demo: https://machineguard-algibran.streamlit.app
 > Code and documentation: https://github.com/AlGibran18/MachineGuard-AI
 
 ## Interview notes
@@ -42,7 +44,7 @@ Python, XGBoost, scikit-learn, SHAP, MLflow, FastAPI, Streamlit, Docker Compose,
 | How do you avoid training and serving skew? | Preprocessing and classifier are one artifact, and a check compares served results with the saved artifact. | [System audit](../reports/SYSTEM_AUDIT.md) |
 | What happens when a canary model fails? | The gateway routes requests back to the Champion and stays there until an operator acts. | [Canary deployment](CANARY_DEPLOYMENT.md) |
 | How does the batch route stay correct? | It scores all rows in one pass, and an audit requires all 1,500 validation results to equal the single responses exactly. | [Serving parity](../reports/SYSTEM_AUDIT.md) |
-| How is the API protected? | Hashed keys with two roles, a rate limit, and a body size limit that also counts undeclared bodies. A missing key file stops the startup instead of opening the API. | [API security](API_SECURITY.md) |
+| How is the API protected? | Hashed keys with three roles, a rate limit, and a body size limit that also counts undeclared bodies. A missing key file stops the startup instead of opening the API. | [API security](API_SECURITY.md) |
 | What would you improve first? | Evaluation on labeled field data, then user accounts and higher API throughput. | [Limitations](../README.md#limitations) |
 
 ## Claims to avoid

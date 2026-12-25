@@ -241,3 +241,6 @@ mlruns/
 /feedback/
 /canary/
 /access/
+
+# Video of the dashboard tour. Only the GIF is published.
+docs/images/demo.mp4
