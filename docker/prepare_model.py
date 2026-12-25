@@ -26,8 +26,8 @@ from src.source_revision import source_revision
 from src.track_experiment import tracking_uri
 
 
-WORKSPACE = Path("/workspace")
-STATE = Path("/state")
+WORKSPACE = Path(os.getenv("MACHINEGUARD_WORKSPACE", "/workspace"))
+STATE = Path(os.getenv("MACHINEGUARD_STATE", "/state"))
 STORE = STATE / "mlruns"
 RUN_SELECTION = STATE / "run-id"
 

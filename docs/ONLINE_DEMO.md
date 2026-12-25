@@ -2,6 +2,8 @@
 
 The `public` profile puts the dashboard on the internet behind HTTPS. Visitors use it as guests without an account. Only the owner, who signs in, can store data. Everything here is off by default, so local use does not change.
 
+This guide needs a server of your own. A demo for guests only can run [for free without one](FREE_HOSTING.md).
+
 ```mermaid
 flowchart LR
     visitor["Visitor"] -- HTTPS --> proxy["Caddy proxy"]

@@ -1,0 +1,6 @@
+# Packages of the hosted demo. The lock files in the repository root pin every version.
+-c ../../requirements.txt
+-r ../../requirements-mlflow.txt
+-r ../../requirements-dashboard.txt
+prometheus-client
+xgboost-cpu
